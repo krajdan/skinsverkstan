@@ -239,12 +239,13 @@ button,label,select,a{touch-action:manipulation}
       <canvas id="logo" width="16" height="16" aria-hidden="true"></canvas>
       <div>
         <h1>Föremålsverkstaden</h1>
-        <p class="tagline">Rita egna föremål och rustningar och gör ett add-on till Minecraft Bedrock</p>
+        <p class="tagline">Rita egna föremål, rustningar och mantlar och gör ett add-on till Minecraft Bedrock</p>
       </div>
     </div>
     <div class="files">
       <button class="btn" id="newBtn" type="button">Nytt föremål</button>
       <button class="btn" id="newArmorBtn" type="button">Ny rustning</button>
+      <button class="btn" id="newCapeBtn" type="button">Ny mantel</button>
       <button class="btn" id="openBtn" type="button">Öppna PNG</button>
       <input type="file" id="fileIn" accept="image/png" hidden>
       <button class="btn" id="exampleBtn" type="button">Lägg till exempel</button>
@@ -263,7 +264,7 @@ button,label,select,a{touch-action:manipulation}
               <button type="button" data-surf="icon">Ikon</button>
             </div>
           </div>
-          <div class="grp">
+          <div class="grp" id="pieceGrp">
             <span class="lbl" id="pieceLbl">Del</span>
             <div class="seg" id="pieceSeg" role="group" aria-labelledby="pieceLbl"></div>
           </div>
@@ -308,6 +309,7 @@ button,label,select,a{touch-action:manipulation}
         </div>
         <div class="status" id="status"></div>
         <p class="msg" id="msg" role="status" aria-live="polite"></p>
+        <p class="hint" id="capeHint" hidden>Utsidan är den som syns bakifrån och insidan är fodret mot ryggen. Sudda bort pixlar i kanterna för att göra manteln fransig eller spetsig. Det som är genomskinligt syns inte i spelet.</p>
         <p class="hint" id="armHint" hidden>Överst är lager 1 med hjälm, bröstplåt och kängor. Underst är lager 2 med byxorna. Armar och ben målas en gång och speglas till andra sidan i spelet. Orange rutor visar var delen brukar täcka men ännu är tom.</p>
         <section class="card colors" aria-label="Färger">
           <div class="cur">
@@ -382,6 +384,7 @@ button,label,select,a{touch-action:manipulation}
               <button type="button" data-type="weapon">Vapen</button>
               <button type="button" data-type="tool">Verktyg</button>
               <button type="button" data-type="armor">Rustning</button>
+              <button type="button" data-type="cape">Mantel</button>
             </div>
           </div>
           <div class="sub" id="pStack">
@@ -493,6 +496,34 @@ button,label,select,a{touch-action:manipulation}
               </div>
             </div>
           </div>
+          <div class="sub" id="pCape" hidden>
+            <div class="field">
+              <span class="lbl" id="shapeLbl">Form</span>
+              <div class="seg" id="shapeSeg" role="group" aria-labelledby="shapeLbl"></div>
+              <span class="help" id="shapeHelp"></span>
+            </div>
+            <div class="field"><label for="cMade">Tillverkas av</label><select id="cMade"></select><span class="help" id="cMadeInfo"></span></div>
+            <div class="field">
+              <label for="cProt">Skydd</label>
+              <div class="range"><input type="range" id="cProt" min="1" max="8" step="1"><output id="cProtOut" for="cProt"></output></div>
+            </div>
+            <div class="field">
+              <label for="cMul">Hållbarhet</label>
+              <div class="range"><input type="range" id="cMul" min="1" max="60" step="1"><output id="cMulOut" for="cMul"></output></div>
+            </div>
+            <label class="chk"><input type="checkbox" id="cEnch"> Går att förtrolla</label>
+            <div class="bonus">
+              <label class="chk"><input type="checkbox" id="cBonusChk"> Ger en kraft när man har den på sig</label>
+              <div class="two" id="cBonusFields">
+                <select id="cEffectSel" aria-label="Vilken kraft"></select>
+                <div class="seg" id="cLvlSeg" role="group" aria-label="Hur stark kraften är">
+                  <button type="button" data-lvl="1">Nivå 1</button>
+                  <button type="button" data-lvl="2">Nivå 2</button>
+                </div>
+              </div>
+              <span class="help">Manteln sitter på bröstplatsen, precis som elytran. Därför går den inte att ha på samtidigt som en bröstplåt.</span>
+            </div>
+          </div>
           <div class="field">
             <span class="lbl" id="rarLbl">Sällsynthet</span>
             <div class="seg" id="rarSeg" role="group" aria-labelledby="rarLbl">
@@ -574,7 +605,7 @@ button,label,select,a{touch-action:manipulation}
   }
   function itemIds(items) {
     const used = new Set();
-    return items.map(it => { const b = slug(it.name, it.type === 'armor' ? 'rustning' : 'foremal'); let id = b, n = 2; while (used.has(id)) id = b + '_' + n++; used.add(id); return id; });
+    return items.map(it => { const b = slug(it.name, it.type === 'armor' ? 'rustning' : it.type === 'cape' ? 'mantel' : 'foremal'); let id = b, n = 2; while (used.has(id)) id = b + '_' + n++; used.add(id); return id; });
   }
 
   /* ---------- game data ---------- */
@@ -618,6 +649,35 @@ button,label,select,a{touch-action:manipulation}
     ['water_breathing', 'Andas under vatten'], ['strength', 'Styrka'], ['regeneration', 'Läkning'], ['resistance', 'Tålighet'],
     ['haste', 'Snabb grävning'], ['slow_falling', 'Långsamt fall']
   ];
+  /* ---------- capes ---------- */
+  /* A cape is worn in the chest slot, like the elytra. Each shape is a few boxes on bones that follow the player's
+     body, head or arms. box = [u, v, w, h, d] on the 64x64 cape picture, origin = where the box sits on the player. */
+  const CAPE_SHAPES = {
+    classic: { label:'Klassisk', short:'Klassisk', help:'Rak mantel från axlarna ner till knäna.', pattern:['##', '##', '##'], regions:[
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 10, 16, 1], bone:'cape', origin:[-5, 8, 3], mirror:true } ] },
+    long: { label:'Lång', short:'Lång', help:'Bredare mantel som räcker ända ner till fötterna.', pattern:['###', '###', '###'], regions:[
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 12, 22, 1], bone:'cape', origin:[-6, 2, 3], mirror:true } ] },
+    short: { label:'Kort axelmantel', short:'Kort', help:'Ett axelstycke runt axlarna och en kort mantel ner till midjan.', pattern:['###', '###'], regions:[
+      { key:'shoulders', name:'Axelstycke', short:'Axlar', box:[0, 0, 18, 5, 6], bone:'mantle', origin:[-9, 19, -3], mirror:true },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 12, 16, 12, 1], bone:'cape', origin:[-8, 10, 3], mirror:true } ] },
+    hood: { label:'Med huva', short:'Med huva', help:'En huva över huvudet och en lång mantel. Huvan är öppen framtill så ansiktet syns.', pattern:['###', '# #', '###'], regions:[
+      { key:'hood', name:'Huva', short:'Huva', box:[0, 0, 9, 9, 9], bone:'hood', origin:[-4.5, 23.5, -4.5], mirror:true, open:[1, 3] },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 20, 12, 20, 1], bone:'cape', origin:[-6, 4, 3], mirror:true } ] },
+    wide: { label:'Vid', short:'Vid', help:'En kappa i tre delar som blir bredare nedåt och räcker till marken.', pattern:['# #', '###', '# #'], regions:[
+      { key:'top', name:'Mantel, övre delen', short:'Övre', box:[0, 0, 10, 8, 1], bone:'cape', origin:[-5, 16, 3], mirror:true, hem:false },
+      { key:'mid', name:'Mantel, mitten', short:'Mitten', box:[0, 10, 12, 8, 1], bone:'cape', origin:[-6, 8, 3], mirror:true, hem:false },
+      { key:'low', name:'Mantel, nedre delen', short:'Nedre', box:[0, 20, 14, 8, 1], bone:'cape', origin:[-7, 0, 3], mirror:true } ] },
+    bat: { label:'Fladdermusvingar', short:'Fladdermus', help:'Två tygvingar som sitter på armarna och följer med när armarna rör sig.', pattern:['# #', '# #', '# #'], regions:[
+      { key:'rwing', name:'Höger vinge', short:'H vinge', box:[0, 0, 8, 16, 1], bone:'rightwing', origin:[-9, 8, 2], mirror:1 },
+      { key:'lwing', name:'Vänster vinge', short:'V vinge', box:[20, 0, 8, 16, 1], bone:'leftwing', origin:[1, 8, 2], mirror:0 } ] }
+  };
+  const CAPE_BONES = {
+    cape: { parent:'body', pivot:[0, 24, 3], sway:6 }, mantle: { parent:'body', pivot:[0, 24, 0] }, hood: { parent:'head', pivot:[0, 24, 0] },
+    rightwing: { parent:'rightArm', pivot:[-5, 22, 0] }, leftwing: { parent:'leftArm', pivot:[5, 22, 0] }
+  };
+  const CAPE_VANILLA = [['minecraft:white_wool', 'Vit ull'], ['minecraft:leather', 'Läder'], ['minecraft:rabbit_hide', 'Kaninskinn'],
+    ['minecraft:string', 'Snöre'], ['minecraft:feather', 'Fjäder'], ['minecraft:phantom_membrane', 'Fantomhinna']];
+  const capeCount = shape => CAPE_SHAPES[shape].pattern.join('').split('#').length - 1;
   const armorDur = (it, key) => Math.max(1, Math.round(it.armor.mul * PIECE[key].dur));
   const pieceName = (it, p) => { const n = (it.armor.pieces[p.key].name || '').trim(); return n || `${p.label} (${(it.name || '').trim() || 'Rustning'})`; };
   const includedPieces = it => PIECES.filter(p => it.armor && it.armor.pieces[p.key].on);
@@ -625,7 +685,7 @@ button,label,select,a{touch-action:manipulation}
   function allIds(items) {
     const ids = itemIds(items), used = new Set(ids);
     const pieceIds = items.map((it, i) => {
-      if (it.type !== 'armor' || !it.armor) return null;
+      if (it.type !== 'armor' || !it.armor) return null; /* capes use their item id directly */
       const m = {};
       for (const p of includedPieces(it)) { let pid = `${ids[i]}_${p.suffix}`, n = 2; while (used.has(pid)) pid = `${ids[i]}_${p.suffix}_${n++}`; used.add(pid); m[p.key] = pid; }
       return m;
@@ -702,6 +762,53 @@ button,label,select,a{touch-action:manipulation}
     } } };
   }
 
+  function capeItemJson(it, ns, id, repairId) {
+    const a = it.armor, dur = armorDur(it, 'chest');
+    const c = {
+      'minecraft:icon': { textures: { default: `${ns}_${id}` } },
+      'minecraft:display_name': { value: (it.name || '').trim() || 'Mantel' },
+      'minecraft:max_stack_size': 1,
+      'minecraft:wearable': { slot: 'slot.armor.chest', protection: a.pieces.chest.prot },
+      'minecraft:durability': { max_durability: dur, damage_chance: { min: 60, max: 100 } }
+    };
+    if (a.ench) c['minecraft:enchantable'] = { slot: 'armor_torso', value: 15 };
+    if (repairId) c['minecraft:repairable'] = { repair_items: [{ items: [repairId], repair_amount: Math.max(1, Math.round(dur / 4)) }] };
+    c['minecraft:tags'] = { tags: ['minecraft:is_armor'] };
+    if (it.glint) c['minecraft:glint'] = true;
+    if (it.rarity && it.rarity !== 'common') c['minecraft:rarity'] = it.rarity;
+    return { format_version: '1.21.30', 'minecraft:item': { description: { identifier: `${ns}:${id}`, menu_category: { category: 'equipment' } }, components: c } };
+  }
+  function capeGeometryJson(ns, id, shape) {
+    const S = CAPE_SHAPES[shape], need = new Set(S.regions.map(r => r.bone)), bones = [{ name: 'body', pivot: [0, 24, 0] }];
+    if (need.has('hood')) bones.push({ name: 'head', pivot: [0, 24, 0] });
+    if (need.has('rightwing')) bones.push({ name: 'rightArm', pivot: [-5, 22, 0] });
+    if (need.has('leftwing')) bones.push({ name: 'leftArm', pivot: [5, 22, 0] });
+    for (const [name, b] of Object.entries(CAPE_BONES)) {
+      if (!need.has(name)) continue;
+      bones.push({ name, parent: b.parent, pivot: b.pivot, cubes: S.regions.filter(r => r.bone === name)
+        .map(r => ({ origin: r.origin, size: [r.box[2], r.box[3], r.box[4]], uv: [r.box[0], r.box[1]] })) });
+    }
+    return { format_version: '1.12.0', 'minecraft:geometry': [{
+      description: { identifier: `geometry.${ns}.${id}`, texture_width: 64, texture_height: 64, visible_bounds_width: 3, visible_bounds_height: 3.5, visible_bounds_offset: [0, 1.25, 0] },
+      bones }] };
+  }
+  const capeSways = shape => CAPE_SHAPES[shape].regions.some(r => r.bone === 'cape');
+  function capeAttachableJson(ns, id, texBase, shape) {
+    const d = {
+      identifier: `${ns}:${id}`,
+      materials: { default: 'elytra', enchanted: 'elytra_glint' },
+      textures: { default: `textures/models/armor/${texBase}`, enchanted: 'textures/misc/enchanted_actor_glint' },
+      geometry: { default: `geometry.${ns}.${id}` },
+      scripts: { parent_setup: 'variable.chest_layer_visible = 0.0;' },
+      render_controllers: ['controller.render.armor']
+    };
+    if (capeSways(shape)) { d.animations = { sway: `animation.${ns}.mantel.sway` }; d.scripts.animate = ['sway']; }
+    return { format_version: '1.10.0', 'minecraft:attachable': { description: d } };
+  }
+  /* hangs a little out from the back, and flaps up when the player walks, runs or falls */
+  const capeAnimationJson = ns => ({ format_version: '1.8.0', animations: { [`animation.${ns}.mantel.sway`]: { loop: true,
+    bones: { cape: { rotation: [`${CAPE_BONES.cape.sway}.0 + math.clamp(query.cape_flap_amount, 0.0, 1.0) * 80.0`, 0.0, 0.0] } } } } });
+
   function bonusScript(sets) {
     return [
       'import { world, system, EquipmentSlot } from "@minecraft/server";',
@@ -772,7 +879,7 @@ button,label,select,a{touch-action:manipulation}
     const base = slug(name, 'foremal');
     const ver = [1, 0, version];
     const { ids, pieceIds } = allIds(project.items);
-    const byUid = {}; project.items.forEach((it, i) => { if (it.type !== 'armor') byUid[it.uid] = `${ns}:${ids[i]}`; });
+    const byUid = {}; project.items.forEach((it, i) => { if (it.type !== 'armor' && it.type !== 'cape') byUid[it.uid] = `${ns}:${ids[i]}`; });
     const resolve = ref => !ref || ref === 'none' ? null : ref.startsWith('own:') ? (byUid[ref.slice(4)] || null) : ref;
     const matOf = ref => { const r = ref ? resolve('own:' + ref) : null; return r; };
     const bp = base + '_BP', rp = base + '_RP', U = project.uuids;
@@ -783,6 +890,7 @@ button,label,select,a{touch-action:manipulation}
       const pieces = {}; for (const p of includedPieces(it)) pieces[p.eq] = `${ns}:${pieceIds[i][p.key]}`;
       if (Object.keys(pieces).length) sets.push({ pieces, effect: it.armor.bonus.effect, amplifier: it.armor.bonus.level - 1 });
     });
+    project.items.forEach((it, i) => { if (it.type === 'cape' && it.armor.bonus.on) sets.push({ pieces: { Chest: `${ns}:${ids[i]}` }, effect: it.armor.bonus.effect, amplifier: it.armor.bonus.level - 1 }); });
     const modules = [{ type: 'data', uuid: U.bpM, version: ver }];
     const deps = [{ uuid: U.rpH, version: ver }];
     if (sets.length) {
@@ -798,6 +906,7 @@ button,label,select,a{touch-action:manipulation}
     files.push({ name: `${bp}/pack_icon.png`, data: icon });
     const td = {};
     const rpFiles = [];
+    let capeAnim = false;
     project.items.forEach((it, i) => {
       if (it.type === 'armor') {
         const texBase = `${ns}_${ids[i]}`;
@@ -810,6 +919,15 @@ button,label,select,a{touch-action:manipulation}
         }
         rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}_1.png`, data: assets[i].layer1 });
         rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}_2.png`, data: assets[i].layer2 });
+      } else if (it.type === 'cape') {
+        const id = ids[i], texBase = `${ns}_${id}`, shape = it.cape.shape;
+        files.push({ name: `${bp}/items/${id}.json`, data: J(capeItemJson(it, ns, id, resolve(it.cape.craft))) });
+        rpFiles.push({ name: `${rp}/attachables/${id}.json`, data: J(capeAttachableJson(ns, id, texBase, shape)) });
+        rpFiles.push({ name: `${rp}/models/entity/${id}.geo.json`, data: J(capeGeometryJson(ns, id, shape)) });
+        rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}.png`, data: assets[i].tex });
+        rpFiles.push({ name: `${rp}/textures/items/${id}.png`, data: assets[i].icon });
+        td[`${ns}_${id}`] = { textures: `textures/items/${id}` };
+        if (capeSways(shape)) capeAnim = true;
       } else {
         files.push({ name: `${bp}/items/${ids[i]}.json`, data: J(itemJson(it, ns, ids[i], it.type === 'weapon' ? matOf(it.weapon.madeOf) : it.type === 'tool' ? matOf(it.tool.madeOf) : null)) });
         rpFiles.push({ name: `${rp}/textures/items/${ids[i]}.png`, data: assets[i] });
@@ -825,6 +943,7 @@ button,label,select,a{touch-action:manipulation}
       }
       if (it.type === 'armor') { const m = matOf(it.armor.madeOf); if (m) for (const p of includedPieces(it)) { const pid = pieceIds[i][p.key];
         recipes.push([`${pid}_recept`, shaped(`${ns}:${pid}_recept`, GEAR_PATTERNS[p.key], { '#': { item: m } }, `${ns}:${pid}`, 1, m)]); } }
+      if (it.type === 'cape') { const m = resolve(it.cape.craft); if (m) recipes.push([`${ids[i]}_recept`, shaped(`${self}_recept`, CAPE_SHAPES[it.cape.shape].pattern, { '#': { item: m } }, self, 1, m)]); }
       if (it.type === 'weapon' || it.type === 'tool') { const m = matOf(it.type === 'weapon' ? it.weapon.madeOf : it.tool.madeOf); if (m) {
         const pat = GEAR_PATTERNS[it.type === 'weapon' ? 'sword' : it.tool.kind];
         recipes.push([`${ids[i]}_recept`, shaped(`${self}_recept`, pat, { '#': { item: m }, '|': { item: 'minecraft:stick' } }, self, 1, m)]); } }
@@ -838,6 +957,7 @@ button,label,select,a{touch-action:manipulation}
     }) });
     files.push({ name: `${rp}/pack_icon.png`, data: icon });
     files.push({ name: `${rp}/textures/item_texture.json`, data: J({ resource_pack_name: name, texture_name: 'atlas.items', texture_data: td }) });
+    if (capeAnim) rpFiles.push({ name: `${rp}/animations/${ns}_mantel.animation.json`, data: J(capeAnimationJson(ns)) });
     files.push(...rpFiles);
     return { files, ns, ids, pieceIds, base, sets, recipes: recipes.map(r => r[0]) };
   }
@@ -885,6 +1005,10 @@ button,label,select,a{touch-action:manipulation}
       E, E, '...##########...', '...##########...', '...##########...', '...####..####...', '...####..####...', '...###....###...',
       '...###....###...', '...###....###...', '...###....###...', '...###....###...', '...###....###...', '...###....###...', E, E
     ]) },
+    cape: { label:'Mantel', m: ascii([
+      E, '.....######.....', '....########....', '....########....', '...##########...', '...##########...', '...##########...', '..############..',
+      '..############..', '..############..', '.##############.', '.##############.', '.##############.', '.##############.', '.###..####..###.', E
+    ]) },
     boots: { label:'Kängor', m: ascii([
       E, E, E, E, E, E, '....###....###..', '....###....###..',
       '....###....###..', '....###....###..', '..#####..#####..', '.######.######..', '.######.######..', E, E, E
@@ -892,7 +1016,8 @@ button,label,select,a{touch-action:manipulation}
   };
 
   return { zipStore, crc32, slug, itemIds, allIds, itemJson, armorItemJson, attachableJson, bonusScript, buildAddon, gridPattern, VANILLA, VANILLA_NAME, SMELTABLE, GEAR_PATTERNS,
-    TIERS, TOOLKIND, toolDamage, TEMPLATES, PIECES, PIECE, ARMOR_MAT, REPAIR, EFFECTS, armorDur, pieceName, includedPieces };
+    TIERS, TOOLKIND, toolDamage, TEMPLATES, PIECES, PIECE, ARMOR_MAT, REPAIR, EFFECTS, armorDur, pieceName, includedPieces,
+    CAPE_SHAPES, CAPE_BONES, CAPE_VANILLA, capeCount, capeItemJson, capeGeometryJson, capeAttachableJson, capeAnimationJson };
 })();
 </script>
 <script>
@@ -941,7 +1066,7 @@ function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&':'&amp;', '<':
 /* ---------- armor map (64 wide, layer 1 on top, layer 2 below) ---------- */
 const FACE = ['topp', 'botten', 'höger sida', 'framsida', 'vänster sida', 'baksida'];
 const MIRROR_FACE = [0, 1, 4, 3, 2, 5];
-const AREG = [
+const ARMOR_REGS = [
   { piece:'head',  name:'Hjälm',              short:'Hjälm', box:[0, 0, 8, 8, 8],   mirror:true },
   { piece:'head',  name:'Hjälm, yttre lager', short:'Yttre', box:[32, 0, 8, 8, 8],  mirror:true, outer:true },
   { piece:'chest', name:'Bröstplåt',          short:'Bröst', box:[16, 16, 8, 12, 4], mirror:true },
@@ -951,16 +1076,30 @@ const AREG = [
   { piece:'legs',  name:'Byxor, ben',         short:'Ben',   box:[0, 48, 4, 12, 4],  mirror:false }
 ];
 function boxFaces(u, v, w, h, d) { return [[u+d, v, w, d], [u+d+w, v, w, d], [u, v+d, d, h], [u+d, v+d, w, h], [u+d+w, v+d, d, h], [u+2*d+w, v+d, w, h]]; }
-const AFACES = [], AMAP = new Int16Array(64 * 64).fill(-1);
-AREG.forEach((r, ri) => { r.faces = boxFaces(...r.box).map((q, fi) => {
-  const f = { ri, fi, region:r, x:q[0], y:q[1], w:q[2], h:q[3], idx:AFACES.length }; AFACES.push(f);
-  for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) AMAP[y * 64 + x] = f.idx;
-  return f; }); });
-const armFaceAt = (x, y) => (x < 0 || y < 0 || x >= 64 || y >= 64 || AMAP[y * 64 + x] < 0) ? null : AFACES[AMAP[y * 64 + x]];
-function armMirror(x, y) {
-  const f = armFaceAt(x, y); if (!f || !f.region.mirror) return null;
-  const g = f.region.faces[MIRROR_FACE[f.fi]]; return [g.x + (g.w - 1 - (x - f.x)), g.y + (y - f.y)];
+/* A layout is the set of boxes painted on one 64x64 map: the armor map, or the map of one cape shape. */
+function makeLayout(regs) {
+  const all = [], map = new Int16Array(64 * 64).fill(-1);
+  regs.forEach((r, ri) => { r.faces = boxFaces(...r.box).map((q, fi) => {
+    const f = { ri, fi, region:r, x:q[0], y:q[1], w:q[2], h:q[3], idx:all.length, open:!!(r.open && r.open.includes(fi)) }; all.push(f);
+    if (!f.open) for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) map[y * 64 + x] = f.idx;
+    return f; }); });
+  return { regs, all, faces:all.filter(f => !f.open), map };
 }
+const ARMOR_LAYOUT = makeLayout(ARMOR_REGS);
+const CAPE_FACE = ['överkant', 'nederkant', 'höger kant', 'insida', 'vänster kant', 'utsida'];
+const CAPE_LAYOUTS = Object.fromEntries(Object.entries(C.CAPE_SHAPES).map(([k, S]) => [k, makeLayout(S.regions.map(r => ({ ...r, piece:'chest',
+  labelFace:r.box[4] === 1 || r.open ? 5 : 3, faceNames:r.box[4] === 1 ? CAPE_FACE : null })))]));
+let LAY = ARMOR_LAYOUT, AREG = LAY.regs, AFACES = LAY.faces, AMAP = LAY.map;
+function useLayout(L) { LAY = L; AREG = L.regs; AFACES = L.faces; AMAP = L.map; }
+const armFaceAt = (x, y) => (x < 0 || y < 0 || x >= 64 || y >= 64 || AMAP[y * 64 + x] < 0) ? null : LAY.all[AMAP[y * 64 + x]];
+function armMirror(x, y) {
+  const f = armFaceAt(x, y); if (!f || f.region.mirror === false || f.region.mirror == null) return null;
+  const r = f.region.mirror === true ? f.region : AREG[f.region.mirror]; if (!r) return null;
+  const g = r.faces[MIRROR_FACE[f.fi]]; return [g.x + (g.w - 1 - (x - f.x)), g.y + (y - f.y)];
+}
+const faceName = f => (f.region.faceNames || FACE)[f.fi];
+/* which pixels Grundmåla fills: the armor follows the vanilla look, a cape is filled everywhere */
+const fillOn = (f, x, y) => LAY === ARMOR_LAYOUT ? patternOn(f.ri, f.fi, x, y, f.w) : y >= 0 && y < f.h;
 function patternOn(ri, fi, x, y, w) {
   switch (ri) {
     case 0: if (fi === 0) return true; if (fi === 1) return false; if (fi === 3) return y <= 1 || ((x === 0 || x === w - 1) && y <= 5); return y <= 6;
@@ -976,7 +1115,8 @@ function armShade(base, f, x, y) {
   const [hh, s, l] = rgbToHsl(base);
   let d = f.fi === 0 ? .1 : f.fi === 1 ? -.16 : .07 - .18 * (y / Math.max(1, f.h - 1));
   if (f.fi >= 2 && (x === 0 || x === f.w - 1)) d -= .06;
-  if (f.fi >= 2 && !(y + 1 < f.h && patternOn(f.ri, f.fi, x, y + 1, f.w))) d -= .08;
+  if (f.fi >= 2 && f.region.hem !== false && !(y + 1 < f.h && fillOn(f, x, y + 1))) d -= .08;
+  if (LAY !== ARMOR_LAYOUT && (f.fi === 3 || f.fi === 5) && f.region.box[4] === 1) d += [.04, .015, -.02, -.06][x % 4]; /* cloth folds */
   d += (hash(x + f.x, y + f.y, f.fi) - 3) * .012;
   return hslToRgb([hh, s, lim(l + d)]);
 }
@@ -992,7 +1132,8 @@ function iconFromMask(m, base) {
 }
 
 /* ---------- project ---------- */
-const TYPE_LABEL = { item:'Föremål', food:'Mat', weapon:'Vapen', tool:'Verktyg', armor:'Rustning' };
+const TYPE_LABEL = { item:'Föremål', food:'Mat', weapon:'Vapen', tool:'Verktyg', armor:'Rustning', cape:'Mantel' };
+const wears = it => it.type === 'armor' || it.type === 'cape';
 function newArmor() {
   const mat = C.ARMOR_MAT.iron, pieces = {};
   C.PIECES.forEach(p => { pieces[p.key] = { on:true, name:'', prot:mat.prot[p.key], px:b64e(new Uint8Array(N16)), tpl:p.tpl }; });
@@ -1014,6 +1155,18 @@ function normArmor(a) {
   const b = Object.assign({}, d.bonus, a.bonus || {}); b.on = !!b.on; if (!C.EFFECTS.some(e => e[0] === b.effect)) b.effect = 'speed'; b.level = b.level === 2 ? 2 : 1; o.bonus = b;
   return o;
 }
+function capeArmor() {
+  const a = newArmor(); a.mat = 'leather'; a.mul = 15; a.repair = 'none'; a.bonus.effect = 'slow_falling';
+  C.PIECES.forEach(p => { a.pieces[p.key].on = p.key === 'chest'; }); a.pieces.chest.prot = 2; a.pieces.chest.tpl = 'cape';
+  return a;
+}
+function newCape() { return { shape:'classic', craft:'minecraft:white_wool', texs:Object.fromEntries(Object.keys(C.CAPE_SHAPES).map(k => [k, b64e(new Uint8Array(N64))])) }; }
+function normCape(c) {
+  const d = newCape(); if (!c || typeof c !== 'object') return d;
+  const o = { shape:C.CAPE_SHAPES[c.shape] ? c.shape : 'classic', craft:typeof c.craft === 'string' ? c.craft : d.craft, texs:{} };
+  Object.keys(C.CAPE_SHAPES).forEach(k => { o.texs[k] = c.texs && typeof c.texs[k] === 'string' ? c.texs[k] : d.texs[k]; });
+  return o;
+}
 function newItem(name) {
   return { uid: uuid(), name, type:'item', stack:64, rarity:'common', glint:false, tpl:'sword',
     food:{ nutrition:4, anim:'eat', always:false }, weapon:{ damage:7, durability:600, enchant:true, madeOf:'' },
@@ -1033,7 +1186,9 @@ function normItem(it) {
   o.tool.durability = clamp(o.tool.durability, 10, 3000, 250);
   if (!['common','uncommon','rare','epic'].includes(o.rarity)) o.rarity = 'common';
   if (typeof o.px !== 'string') o.px = d.px;
-  o.armor = (o.type === 'armor' || src.armor) ? normArmor(src.armor) : null;
+  o.armor = (o.type === 'armor' || src.armor) ? normArmor(src.armor) : o.type === 'cape' ? capeArmor() : null;
+  if (o.type === 'cape') C.PIECES.forEach(p => { o.armor.pieces[p.key].on = p.key === 'chest'; });
+  o.cape = (o.type === 'cape' || src.cape) ? normCape(src.cape) : null;
   o.weapon.madeOf = typeof o.weapon.madeOf === 'string' ? o.weapon.madeOf : ''; o.tool.madeOf = typeof o.tool.madeOf === 'string' ? o.tool.madeOf : '';
   const sm = src.mat || {}, dm = d.mat;
   o.mat = { on:!!sm.on, craft:Object.assign({}, dm.craft, sm.craft || {}), smelt:Object.assign({}, dm.smelt, sm.smelt || {}) };
@@ -1059,7 +1214,11 @@ if (typeof project.ns !== 'string') project.ns = 'verkstad';
 let saveT = null;
 function saveProject() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(project)); } catch (e) {} }, 250); }
 const active = () => project.items[project.active];
-const isArmor = () => active().type === 'armor';
+const isArmor = () => wears(active());
+const isCape = () => active().type === 'cape';
+/* the 64x64 map of a wearable item: the armor picture, or the picture of the cape's current shape */
+const mapTex = it => it.type === 'cape' ? it.cape.texs[it.cape.shape] : it.armor.tex;
+const setMapTex = (it, b64) => { if (it.type === 'cape') it.cape.texs[it.cape.shape] = b64; else it.armor.tex = b64; };
 
 /* ---------- surfaces: icon (16x16) or armor map (64x64) ---------- */
 let surf = 'icon', piece = 'chest', W = 16, H = 16;
@@ -1069,9 +1228,11 @@ const curImg = () => isArmor() ? active().armor.pieces[piece] : active();
 const undoS = [], redoS = [];
 function loadActive() {
   const it = active();
-  if (it.type === 'armor') {
+  if (wears(it)) {
     if (!it.armor.pieces[piece].on) { const f = C.includedPieces(it)[0]; if (f) piece = f.key; }
-    armCache = b64d(it.armor.tex, N64);
+    useLayout(it.type === 'cape' ? CAPE_LAYOUTS[it.cape.shape] : ARMOR_LAYOUT);
+    armCache = b64d(mapTex(it), N64);
+    if (it.type === 'cape' && R.capeFor !== it.uid) { R.capeFor = it.uid; R.fyaw = Math.PI + .45; R.fpitch = .12; }
   } else { armCache = null; surf = 'icon'; }
   loadSurface(); updateModeUI();
 }
@@ -1085,7 +1246,7 @@ function loadSurface() {
   liveCommit(); overlayDirty = true; updateStatus();
 }
 function storeSurface() {
-  if (surf === 'armor') { active().armor.tex = b64e(pix); armCache = pix; }
+  if (surf === 'armor') { setMapTex(active(), b64e(pix)); armCache = pix; }
   else curImg().px = b64e(pix);
 }
 function liveCommit() { pctx.putImageData(new ImageData(pix, W, H), 0, 0); if (surf === 'armor') armCache = pix; dirty3d = true; if (surf === 'icon') drawSmall(); }
@@ -1093,7 +1254,7 @@ function commit() { liveCommit(); storeSurface(); overlayDirty = true; saveProje
 function iconPix() { return surf === 'icon' ? pix : b64d(curImg().px, N16); }
 function thumbPix(it) {
   const live = it === active() && surf === 'icon';
-  if (it.type !== 'armor') return live ? pix : b64d(it.px, N16);
+  if (!wears(it)) return live ? pix : b64d(it.px, N16);
   for (const k of ['chest', 'head', 'legs', 'feet']) {
     const pc = it.armor.pieces[k]; if (!pc.on) continue;
     const d = live && piece === k ? pix : b64d(pc.px, N16); if (!isEmpty(d)) return d;
@@ -1213,31 +1374,31 @@ function clearSurface() {
   pushUndo(); let ch = false;
   AFACES.forEach(f => { if (f.region.piece !== piece) return; for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) if (set(x, y, 0, 0, 0, 0)) ch = true; });
   if (!ch) { undoS.pop(); return; }
-  commit(); msg(`Rustningsbilden för ${C.PIECE[piece].label.toLowerCase()} är tömd. Ångra med Ctrl+Z om det var fel.`);
+  commit(); msg(isCape() ? 'Mantelbilden är tömd. Ångra med Ctrl+Z om det var fel.' : `Rustningsbilden för ${C.PIECE[piece].label.toLowerCase()} är tömd. Ångra med Ctrl+Z om det var fel.`);
 }
 function grundmala() {
-  const it = active(); if (it.type !== 'armor') return;
-  const inc = C.includedPieces(it).map(p => p.key);
+  const it = active(); if (!wears(it)) return;
+  const inc = C.includedPieces(it).map(p => p.key), cape = it.type === 'cape';
   if (surf === 'armor') pushUndo();
   const tex = surf === 'armor' ? pix : new Uint8ClampedArray(armCache);
   let mapCh = 0, icons = 0;
   AFACES.forEach(f => { if (!inc.includes(f.region.piece)) return;
     for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
-      if (!patternOn(f.ri, f.fi, x, y, f.w)) continue;
+      if (!fillOn(f, x, y)) continue;
       const i = ((f.y + y) * 64 + f.x + x) * 4; if (tex[i + 3]) continue;
       const c = armShade(cur, f, x, y); tex[i] = c[0]; tex[i+1] = c[1]; tex[i+2] = c[2]; tex[i+3] = 255; mapCh++;
     } });
   inc.forEach(k => {
     const pc = it.armor.pieces[k], live = surf === 'icon' && piece === k, d = live ? pix : b64d(pc.px, N16);
     if (!isEmpty(d)) return;
-    const u = iconFromMask(C.TEMPLATES[C.PIECE[k].tpl].m, cur);
+    const u = iconFromMask(C.TEMPLATES[cape ? 'cape' : C.PIECE[k].tpl].m, cur);
     if (live) { pushUndo(); pix.set(u); } else pc.px = b64e(u);
     icons++;
   });
-  if (surf !== 'armor') { it.armor.tex = b64e(tex); armCache = tex; }
+  if (surf !== 'armor') { setMapTex(it, b64e(tex)); armCache = tex; }
   if (!mapCh && !icons) { if (surf === 'armor') undoS.pop(); msg('Allt är redan målat. Tryck Rensa först om ni vill grundmåla en del igen.'); return; }
   addRecent(cur); commit(); dirty3d = true;
-  msg('Setet har fått en grundfärg med ljus och skugga. Måla nu egna detaljer ovanpå.');
+  msg(cape ? 'Manteln har fått en grundfärg med veck, ljus och skugga. Måla nu mönster och kanter ovanpå.' : 'Setet har fått en grundfärg med ljus och skugga. Måla nu egna detaljer ovanpå.');
 }
 
 /* ---------- colors ---------- */
@@ -1304,7 +1465,7 @@ function drawArmorOverlay() {
     const r = rect(x, y, x2 - x, 1); c.fillStyle = T['panel-2']; c.fillRect(...r); c.fillStyle = hatch || T.unused; c.fillRect(...r); x = x2; } else x++; } }
   c.fillStyle = hexA(T.warm, .26);
   AFACES.forEach(f => { if (f.region.piece !== piece || !on(piece)) return;
-    for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (patternOn(f.ri, f.fi, x, y, f.w) && !pix[((f.y + y) * 64 + f.x + x) * 4 + 3]) c.fillRect(...rect(f.x + x, f.y + y, 1, 1)); });
+    for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (fillOn(f, x, y) && !pix[((f.y + y) * 64 + f.x + x) * 4 + 3]) c.fillRect(...rect(f.x + x, f.y + y, 1, 1)); });
   c.fillStyle = hexA(T.panel, .84); AFACES.forEach(f => { if (!on(f.region.piece)) c.fillRect(...rect(f.x, f.y, f.w, f.h)); });
   if (showGrid && s / dpr >= 5) {
     c.beginPath(); for (let i = 1; i < 64; i++) { const p = X(i) + .5; c.moveTo(p, 0); c.lineTo(p, Wc); c.moveTo(0, p); c.lineTo(Wc, p); }
@@ -1317,15 +1478,17 @@ function drawArmorOverlay() {
     const [rx, ry, rw, rh] = rect(f.x, f.y, f.w, f.h); c.strokeRect(rx + c.lineWidth / 2, ry + c.lineWidth / 2, rw - c.lineWidth, rh - c.lineWidth);
   });
   c.setLineDash([]);
-  c.lineWidth = 3 * dpr; c.strokeStyle = T['line-strong']; c.beginPath(); c.moveTo(0, X(32)); c.lineTo(Wc, X(32)); c.stroke();
   const fs = Math.round(Math.min(13, s / dpr * 1.6)) * dpr;
   c.font = `700 ${fs}px ${FONT_BODY}`; c.textBaseline = 'middle';
-  c.textAlign = 'left'; const l2 = 'Lager 2: byxor', tw = c.measureText(l2).width;
-  c.fillStyle = T.panel; c.fillRect(X(1), X(36) - fs * .75, tw + X(1), fs * 1.5);
-  c.fillStyle = T.muted; c.fillText(l2, X(1.5), X(36));
+  if (LAY === ARMOR_LAYOUT) {
+    c.lineWidth = 3 * dpr; c.strokeStyle = T['line-strong']; c.beginPath(); c.moveTo(0, X(32)); c.lineTo(Wc, X(32)); c.stroke();
+    c.textAlign = 'left'; const l2 = 'Lager 2: byxor', tw = c.measureText(l2).width;
+    c.fillStyle = T.panel; c.fillRect(X(1), X(36) - fs * .75, tw + X(1), fs * 1.5);
+    c.fillStyle = T.muted; c.fillText(l2, X(1.5), X(36));
+  }
   if (s / dpr >= 5) {
     c.textAlign = 'center';
-    AREG.forEach(r => { const f = r.faces[3]; const [rx, ry, rw, rh] = rect(f.x, f.y, f.w, f.h);
+    AREG.forEach(r => { const f = r.faces[r.labelFace || 3]; const [rx, ry, rw, rh] = rect(f.x, f.y, f.w, f.h);
       const tw = Math.min(c.measureText(r.short).width, rw - 2 * dpr), pad = 3 * dpr;
       c.fillStyle = hexA(T.panel, .88); c.fillRect(rx + rw / 2 - tw / 2 - pad, ry + rh / 2 - fs * .7, tw + pad * 2, fs * 1.4);
       c.fillStyle = on(r.piece) ? T['p-' + r.piece] : T.muted; c.fillText(r.short, rx + rw / 2, ry + rh / 2, rw - 2 * dpr); });
@@ -1347,7 +1510,7 @@ function updateStatus() {
     return;
   }
   const c = get(hover.x, hover.y), col = c[3] ? `<span class="chip" style="background:${toHex(c)}"></span>${toHex(c)}` : 'genomskinlig';
-  if (surf === 'armor') { const f = armFaceAt(hover.x, hover.y); el.innerHTML = `<span><b>${f.region.name}</b> · ${FACE[f.fi]} · lager ${hover.y < 32 ? 1 : 2}</span><span>x ${hover.x} · y ${hover.y}</span><span>${col}</span>`; }
+  if (surf === 'armor') { const f = armFaceAt(hover.x, hover.y); el.innerHTML = `<span><b>${f.region.name}</b> · ${faceName(f)}${LAY === ARMOR_LAYOUT ? ` · lager ${hover.y < 32 ? 1 : 2}` : ''}</span><span>x ${hover.x} · y ${hover.y}</span><span>${col}</span>`; }
   else el.innerHTML = `<span>x ${hover.x} · y ${hover.y}</span><span>${col}</span><span>Verktyg: <b>${TOOL_NAME[tool]}</b></span>`;
 }
 function setHover(h) {
@@ -1465,10 +1628,11 @@ function init3d() {
   R.armTex = new THREE.CanvasTexture(R.comp); R.armTex.magFilter = THREE.NearestFilter; R.armTex.minFilter = THREE.NearestFilter; R.armTex.generateMipmaps = false;
   R.armMat = new THREE.MeshLambertMaterial({ map:R.armTex, alphaTest:.5 });
   R.armMeshes = FIG.map(d => {
-    const [u, v, w, h, dd] = AREG[d.ri].box, i = d.inf, g = new THREE.BoxGeometry(w + 2 * i, h + 2 * i, dd + 2 * i);
+    const [u, v, w, h, dd] = ARMOR_REGS[d.ri].box, i = d.inf, g = new THREE.BoxGeometry(w + 2 * i, h + 2 * i, dd + 2 * i);
     const rects = setUVs(g, u, v, w, h, dd, !!d.mirror), m = new THREE.Mesh(g, R.armMat);
     m.position.set(d.pos[0], d.pos[1] - 16, d.pos[2]); m.userData = { d, rects }; R.fig.add(m); return m;
   });
+  R.capeGroup = new THREE.Group(); R.capeMeshes = []; R.capeKey = ''; R.fig.add(R.capeGroup);
   R.figGround = new THREE.Mesh(new THREE.CircleGeometry(11, 48), new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:.14 }));
   R.figGround.rotation.x = -Math.PI / 2; R.figGround.position.y = -17.1; R.fig.add(R.figGround);
   R.ray = new THREE.Raycaster(); R.ndc = new THREE.Vector2();
@@ -1503,13 +1667,27 @@ function init3d() {
   twoFinger(stage, { ...strokeGuard, move:s => { if (s !== 1) (s => { if (!isArmor()) return; R.dist = Math.max(40, Math.min(110, (R.dist || 66) / s)); dirty3d = true; })(s); } });
   applyView();
 }
+/* the cape is built from the same boxes and bones as the add-on, so it hangs the same way here as in the game */
+function buildCape3d() {
+  const it = active(), key = it.cape.shape;
+  if (R.capeKey === key) return;
+  R.capeKey = key; R.capeGroup.clear(); R.capeMeshes = [];
+  const groups = {};
+  CAPE_LAYOUTS[key].regs.forEach((r, ri) => {
+    const b = C.CAPE_BONES[r.bone]; let g = groups[r.bone];
+    if (!g) { g = groups[r.bone] = new THREE.Group(); g.position.set(b.pivot[0], b.pivot[1] - 16, -b.pivot[2]); if (b.sway) g.rotation.x = b.sway * Math.PI / 180; R.capeGroup.add(g); }
+    const [u, v, w, h, d] = r.box, geo = new THREE.BoxGeometry(w, h, d), rects = setUVs(geo, u, v, w, h, d, false), m = new THREE.Mesh(geo, R.armMat);
+    m.position.set(r.origin[0] + w / 2 - b.pivot[0], r.origin[1] + h / 2 - b.pivot[1], -(r.origin[2] + d / 2 - b.pivot[2]));
+    m.userData = { d:{ piece:'chest', ri }, rects }; g.add(m); R.capeMeshes.push(m);
+  });
+}
 function hit3d(e, any) {
   if (!R.renderer || !isArmor() || !armCache) return null;
   const r = R.renderer.domElement.getBoundingClientRect();
   R.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   placeCamera(); R.fig.updateMatrixWorld(true); R.camera.updateMatrixWorld(true);
   R.ray.setFromCamera(R.ndc, R.camera);
-  const cands = R.armMeshes.filter(m => m.visible && (any || m.userData.d.piece === piece));
+  const cands = (isCape() ? R.capeMeshes : R.armMeshes).filter(m => m.visible && (any || m.userData.d.piece === piece));
   for (const h of R.ray.intersectObjects(cands, false)) {
     if (!h.uv || !h.face) continue;
     const q = h.object.userData.rects[h.face.materialIndex];
@@ -1530,9 +1708,11 @@ function rebuild3d() {
       if (mirror) { const m = armMirror(hover.x, hover.y); if (m) { c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(m[0], m[1], 1, 1); } }
     }
     R.armTex.needsUpdate = true;
-    const it = active(); R.armMeshes.forEach(m => { m.visible = it.armor.pieces[m.userData.d.piece].on; });
+    const it = active(), cape = it.type === 'cape';
+    if (cape) buildCape3d();
+    R.armMeshes.forEach(m => { m.visible = !cape && it.armor.pieces[m.userData.d.piece].on; }); R.capeGroup.visible = cape;
     R.hint.hidden = !!armCache && !isEmpty(armCache);
-    R.hint.textContent = 'Tryck Grundmåla eller måla på kartan, så syns rustningen här.';
+    R.hint.textContent = cape ? 'Tryck Grundmåla eller måla på kartan, så syns manteln här.' : 'Tryck Grundmåla eller måla på kartan, så syns rustningen här.';
     return;
   }
   const d = iconPix(); let n = 0; const m = new THREE.Matrix4(), col = new THREE.Color();
@@ -1549,7 +1729,7 @@ function placeCamera() {
 }
 function render3d(t) {
   if (!R.renderer) return;
-  const it = active(), armor = it.type === 'armor';
+  const it = active(), armor = wears(it);
   R.fig.visible = armor; R.holder.visible = !armor; R.ground.visible = !armor && R.view === 'ground'; R.arm.visible = !armor && R.view === 'hand';
   if (!armor) {
     if (R.view === 'ground') { const spin = reduceMotion ? 0 : t / 1400; R.holder.position.set(0, reduceMotion ? 0 : Math.sin(t / 600) * .8, 0); R.holder.rotation.set(R.pitch, spin + R.yaw, 0); }
@@ -1576,18 +1756,22 @@ function renderTip() {
   if (it.type === 'food') lines.push(`<div class="ln">Mättar ${it.food.nutrition}</div>`);
   if (it.type === 'weapon') lines.push(`<div class="ln blue">+${it.weapon.damage} attackskada</div>`, `<div class="ln">Hållbarhet ${it.weapon.durability}</div>`);
   if (it.type === 'tool') lines.push(`<div class="ln">${C.TOOLKIND[it.tool.kind].label} av ${C.TIERS[it.tool.tier].label.toLowerCase()}</div>`, `<div class="ln blue">+${C.toolDamage(it)} attackskada</div>`);
+  if (it.type === 'cape') {
+    lines.push(`<div class="ln">Form: ${C.CAPE_SHAPES[it.cape.shape].label.toLowerCase()}</div>`, '<div class="ln">När den sitter på kroppen:</div>', `<div class="ln blue">+${it.armor.pieces.chest.prot} rustning</div>`, `<div class="ln">Hållbarhet ${C.armorDur(it, 'chest')}</div>`);
+    if (it.armor.bonus.on) lines.push(`<div class="ln gold">Ger ${C.EFFECTS.find(e => e[0] === it.armor.bonus.effect)[1].toLowerCase()} ${ROMAN[it.armor.bonus.level]}</div>`);
+  }
   if (it.type === 'armor') {
     const p = C.PIECE[piece]; name = C.pieceName(it, p);
     lines.push('<div class="ln">När den sitter på kroppen:</div>', `<div class="ln blue">+${it.armor.pieces[piece].prot} rustning</div>`, `<div class="ln">Hållbarhet ${C.armorDur(it, piece)}</div>`);
     if (it.armor.bonus.on) lines.push(`<div class="ln gold">Hela setet: ${C.EFFECTS.find(e => e[0] === it.armor.bonus.effect)[1]} ${ROMAN[it.armor.bonus.level]}</div>`);
   }
   $('#tipbox').innerHTML = `<div class="nm" style="color:var(${RAR_VAR[it.rarity]})">${esc(name)}</div>${lines.join('')}<div class="id">${esc(ns)}:${esc(currentId())}</div>`;
-  const st = it.type === 'weapon' || it.type === 'tool' || it.type === 'armor' ? 1 : it.stack;
+  const st = it.type === 'weapon' || it.type === 'tool' || wears(it) ? 1 : it.stack;
   $('#slotCount').textContent = st > 1 ? st : '';
 }
 function renderIdLine() {
   const ns = C.slug(project.ns, 'verkstad');
-  $('#idLine').textContent = isArmor() ? `ID för ${C.PIECE[piece].label.toLowerCase()}: ${ns}:${currentId()}` : `ID i spelet: ${ns}:${currentId()}`;
+  $('#idLine').textContent = active().type === 'armor' ? `ID för ${C.PIECE[piece].label.toLowerCase()}: ${ns}:${currentId()}` : `ID i spelet: ${ns}:${currentId()}`;
 }
 
 /* ---------- materials ---------- */
@@ -1598,10 +1782,11 @@ const materials = () => project.items.filter(x => x.type === 'item' && x.mat.on)
 function setOptions(sel, html) { if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; } }
 const opt = (v, l) => `<option value="${esc(v)}">${esc(l)}</option>`;
 function madeOfOptions() { const ms = materials(); return ms.length ? opt('', 'Inget recept') + ms.map(m => opt(m.uid, ownLabel(m))).join('') : opt('', 'Inga material ännu'); }
-function ownGroup(exclude, label) { const xs = project.items.filter(x => x.type !== 'armor' && x.uid !== exclude); return xs.length ? `<optgroup label="${label}">${xs.map(x => opt('own:' + x.uid, ownLabel(x))).join('')}</optgroup>` : ''; }
+function ownGroup(exclude, label) { const xs = project.items.filter(x => !wears(x) && x.uid !== exclude); return xs.length ? `<optgroup label="${label}">${xs.map(x => opt('own:' + x.uid, ownLabel(x))).join('')}</optgroup>` : ''; }
 const vanillaGroup = list => `<optgroup label="Minecraft">${list.map(([v, l]) => opt(v, l)).join('')}</optgroup>`;
 function repairOptions() { const ms = materials(); return opt('none', 'Inget') + (ms.length ? `<optgroup label="Era material">${ms.map(m => opt('own:' + m.uid, ownLabel(m))).join('')}</optgroup>` : '') + vanillaGroup(C.REPAIR.filter(r => r[0] !== 'none')); }
-function refName(ref) { if (!ref) return ''; if (ref.startsWith('own:')) { const x = byUid(ref.slice(4)); return x ? ownLabel(x) : ''; } return C.VANILLA_NAME[ref] || ref; }
+const CAPE_VANILLA_NAME = Object.fromEntries(C.CAPE_VANILLA);
+function refName(ref) { if (!ref) return ''; if (ref.startsWith('own:')) { const x = byUid(ref.slice(4)); return x ? ownLabel(x) : ''; } return C.VANILLA_NAME[ref] || CAPE_VANILLA_NAME[ref] || ref; }
 function fillCell(b, ref) {
   b.textContent = ''; b.title = refName(ref) || 'Tom ruta'; if (!ref) return;
   const x = ref.startsWith('own:') ? byUid(ref.slice(4)) : null;
@@ -1620,17 +1805,27 @@ function renderCraft() {
   putSmall($('#craftOut canvas'), thumbPix(it)); $('#craftOutCount').textContent = it.mat.craft.count > 1 ? it.mat.craft.count : '';
 }
 function usedBy(m) {
-  const xs = project.items.filter(x => (x.type === 'weapon' && x.weapon.madeOf === m.uid) || (x.type === 'tool' && x.tool.madeOf === m.uid) || (x.type === 'armor' && x.armor.madeOf === m.uid));
-  return xs.length ? `Tillverkar: ${xs.map(ownLabel).join(', ')}.` : 'Välj materialet under Tillverkas av på en rustning, ett vapen eller ett verktyg, så får de recept av det.';
+  const xs = project.items.filter(x => (x.type === 'weapon' && x.weapon.madeOf === m.uid) || (x.type === 'tool' && x.tool.madeOf === m.uid) || (x.type === 'armor' && x.armor.madeOf === m.uid) || (x.type === 'cape' && x.cape.craft === 'own:' + m.uid));
+  return xs.length ? `Tillverkar: ${xs.map(ownLabel).join(', ')}.` : 'Välj materialet under Tillverkas av på en rustning, mantel, ett vapen eller ett verktyg, så får de recept av det.';
 }
 const GEAR_INFO = { armor:'Recept: 5 för hjälmen, 8 för bröstplåten, 7 för byxorna och 4 för kängorna. Lagas också med materialet.',
   sword:'Recept: 2 material och 1 pinne. Lagas också med materialet.', pickaxe:'Recept: 3 material och 2 pinnar. Lagas också med materialet.',
   axe:'Recept: 3 material och 2 pinnar. Lagas också med materialet.', shovel:'Recept: 1 material och 2 pinnar. Lagas också med materialet.' };
+function capeMadeOptions() {
+  const ms = materials();
+  return opt('', 'Inget recept') + (ms.length ? `<optgroup label="Era material">${ms.map(m => opt('own:' + m.uid, ownLabel(m))).join('')}</optgroup>` : '') + vanillaGroup(C.CAPE_VANILLA);
+}
+function capeMadeInfo(it) {
+  if (!it.cape.craft) return 'Utan recept finns manteln bara i kreativt läge.';
+  const n = C.capeCount(it.cape.shape), what = refName(it.cape.craft).toLowerCase() || 'material';
+  return `Recept: ${n} ${what} på arbetsbänken, lagda som ${C.CAPE_SHAPES[it.cape.shape].pattern.length} rader. Lagas också med det.`;
+}
 function madeInfo(uid, kind) { return !materials().length ? 'Gör ett föremål till material först, så kan det väljas här.' : uid ? GEAR_INFO[kind] : 'Utan material får den inget recept och finns bara i kreativt läge.'; }
 function clearMaterialRefs(uid) {
   project.items.forEach(x => {
     if (x.weapon.madeOf === uid) x.weapon.madeOf = ''; if (x.tool.madeOf === uid) x.tool.madeOf = '';
     if (x.armor) { if (x.armor.madeOf === uid) x.armor.madeOf = ''; if (x.armor.repair === 'own:' + uid) x.armor.repair = C.ARMOR_MAT[x.armor.mat].repair; }
+    if (x.cape && x.cape.craft === 'own:' + uid) x.cape.craft = '';
   });
 }
 function clearAllRefs(uid) {
@@ -1642,8 +1837,19 @@ function clearAllRefs(uid) {
 /* ---------- properties ---------- */
 const markSeg = (sel, attr, val) => $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(val))));
 function renderProps() {
-  const it = active(), armor = it.type === 'armor';
+  const it = active(), armor = it.type === 'armor', cape = it.type === 'cape';
   $('#nameLbl').textContent = armor ? 'Namn på setet' : 'Namn i spelet';
+  $('#pCape').hidden = !cape;
+  if (cape) {
+    const a = it.armor, S = C.CAPE_SHAPES[it.cape.shape];
+    markSeg('#shapeSeg', 'shape', it.cape.shape); $('#shapeHelp').textContent = S.help;
+    setOptions($('#cMade'), capeMadeOptions()); $('#cMade').value = it.cape.craft; if ($('#cMade').value !== it.cape.craft) $('#cMade').value = '';
+    $('#cMadeInfo').textContent = capeMadeInfo(it);
+    $('#cProt').value = a.pieces.chest.prot; $('#cProtOut').textContent = `Skydd ${a.pieces.chest.prot}`;
+    $('#cMul').value = a.mul; $('#cMulOut').textContent = String(C.armorDur(it, 'chest'));
+    $('#cEnch').checked = a.ench;
+    $('#cBonusChk').checked = a.bonus.on; $('#cBonusFields').hidden = !a.bonus.on; $('#cEffectSel').value = a.bonus.effect; markSeg('#cLvlSeg', 'lvl', a.bonus.level);
+  }
   $('#itemName').value = it.name; renderIdLine();
   markSeg('#typeSeg', 'type', it.type);
   $('#pStack').hidden = !(it.type === 'item' || it.type === 'food'); markSeg('#stackSeg', 'stack', it.stack);
@@ -1685,10 +1891,12 @@ function renderProps() {
 }
 function change(fn) { fn(active()); saveProject(); renderProps(); renderColl(); }
 function updateModeUI() {
-  const armor = isArmor();
+  const armor = isArmor(), cape = isCape();
   $('#armorBar').hidden = !armor;
+  $('#pieceGrp').hidden = cape; $('#surfSeg [data-surf="armor"]').textContent = cape ? 'Mantelbild' : 'Rustningsbild';
+  $('#baseBtn').title = cape ? 'Fyller tomma rutor på manteln med vald färg, med veck, ljus och skugga' : 'Fyller tomma rutor i setet med vald färg, med ljus och skugga';
   $('#tplGrp').hidden = surf === 'armor'; $('#shiftGrp').hidden = surf === 'armor'; $('#outlineBtn').hidden = surf === 'armor';
-  $('#armHint').hidden = surf !== 'armor';
+  $('#armHint').hidden = surf !== 'armor' || cape; $('#capeHint').hidden = surf !== 'armor' || !cape;
   $('#viewSeg').hidden = armor; $('#modeSeg').hidden = !armor;
   $('#stage').classList.toggle('painting', armor && R.mode === 'paint');
   markSeg('#surfSeg', 'surf', surf); markSeg('#pieceSeg', 'piece', piece);
@@ -1717,7 +1925,7 @@ function renderColl() {
     const cv = document.createElement('canvas'); cv.width = cv.height = 16; cv.dataset.uid = it.uid; cv.setAttribute('aria-hidden', 'true');
     putSmall(cv, thumbPix(it));
     const meta = document.createElement('span'); meta.className = 'meta';
-    const ty = it.type === 'armor' ? `Rustning · ${C.includedPieces(it).length} delar` : it.type === 'item' && it.mat.on ? 'Material' : TYPE_LABEL[it.type];
+    const ty = it.type === 'armor' ? `Rustning · ${C.includedPieces(it).length} delar` : it.type === 'cape' ? `Mantel · ${C.CAPE_SHAPES[it.cape.shape].short.toLowerCase()}` : it.type === 'item' && it.mat.on ? 'Material' : TYPE_LABEL[it.type];
     meta.innerHTML = `<span class="nm">${esc(it.name.trim() || TYPE_LABEL[it.type])}</span><span class="ty">${ty} · ${ids[i]}</span>`;
     b.append(cv, meta); b.addEventListener('click', () => selectItem(i));
     const del = document.createElement('button'); del.type = 'button'; del.className = 'btn small' + (confirmDel === it.uid ? ' danger' : '');
@@ -1753,7 +1961,7 @@ function exampleItem() {
 }
 
 /* ---------- guide ---------- */
-const SAVE_STEP = { t:'Spara', x:'Vill ni göra fler föremål eller rustningar? Tryck Nytt föremål eller Ny rustning, så hamnar de i samma samling. När samlingen är klar trycker ni Spara add-on under Samling.',
+const SAVE_STEP = { t:'Spara', x:'Vill ni göra fler föremål, rustningar eller mantlar? Tryck Nytt föremål, Ny rustning eller Ny mantel, så hamnar de i samma samling. När samlingen är klar trycker ni Spara add-on under Samling.',
   tip:'Versionsnumret höjs varje gång ni sparar. Då förstår spelet och Realmen att det är en ny version.' };
 const INSTALL_STEP = { t:'Installera', x:(STANDALONE ? OPEN_FILE : 'Dubbelklicka på Installera i Minecraft på skrivbordet. Den hittar den senaste filen från Föremålsverkstaden i Hämtade filer och öppnar den i Minecraft.') + ' Öppna sedan en värld, gå till Inställningar och Beteendepaket, och aktivera ert paket. Resurspaketet följer med automatiskt. Ladda sist upp världen till er Realm.', tip:'' };
 const ITEM_STEPS = [
@@ -1782,7 +1990,20 @@ const ARMOR_STEPS = [
     tip:'Kraften kommer från ett litet skript i add-onet. Det följer med automatiskt och fungerar även på Realmen.' },
   SAVE_STEP, INSTALL_STEP
 ];
-const steps = () => isArmor() ? ARMOR_STEPS : ITEM_STEPS;
+const CAPE_STEPS = [
+  { t:'Form och färg', x:'Välj form under Egenskaper: klassisk, lång, kort, med huva, vid eller fladdermusvingar. Välj sedan en färg och tryck Grundmåla, så får manteln veck, ljus och skugga.',
+    tip:'Varje form har en egen bild. Byter ni form finns det ni målat kvar på den förra formen om ni byter tillbaka.' },
+  { t:'Mantelbilden', x:'Välj Mantelbild ovanför rutnätet. Kartan visar mantelns delar. Utsidan är den som syns bakifrån och insidan är fodret mot ryggen. Peka på kartan så lyser samma ställe upp på figuren.',
+    tip:'Sudda bort pixlar i kanterna för att göra manteln fransig, spetsig eller trasig. Det som är genomskinligt syns inte i spelet.' },
+  { t:'Detaljer', x:'Måla mönster, bårder och märken. Välj Måla ovanför figuren för att måla direkt på den. Med Spegla blir vänster och höger sida likadana.',
+    tip:'Dra i figuren för att vända den. Manteln syns bäst bakifrån.' },
+  { t:'Ikon', x:'Välj Ikon ovanför rutnätet och måla mantelns ikon på 16 × 16 pixlar efter mallen.',
+    tip:'Kontur ger ikonen en mörk kant, precis som spelets egna föremål.' },
+  { t:'Egenskaper', x:'Ge manteln ett namn och välj vad den tillverkas av och hur mycket den skyddar. Vill ni att den ger en kraft, till exempel Långsamt fall, väljer ni den längst ner.',
+    tip:'Manteln sitter på bröstplatsen, precis som elytran. Därför går den inte att ha på samtidigt som en bröstplåt.' },
+  SAVE_STEP, INSTALL_STEP
+];
+const steps = () => isCape() ? CAPE_STEPS : isArmor() ? ARMOR_STEPS : ITEM_STEPS;
 let step = clamp(project.step, 0, 6, 0), maxStep = clamp(project.maxStep, 0, 6, 0);
 function buildPills() { $('#pills').innerHTML = ITEM_STEPS.map((s, i) => `<li><button type="button" data-step="${i}">${i + 1}</button></li>`).join(''); $$('#pills button').forEach(b => b.addEventListener('click', () => goStep(+b.dataset.step))); }
 function goStep(i) { step = Math.max(0, Math.min(6, i)); maxStep = Math.max(maxStep, step); project.step = step; project.maxStep = maxStep; saveProject(); renderStep(); }
@@ -1805,6 +2026,7 @@ const downloadsP = STANDALONE ? Promise.resolve(null) : window.claude.use('downl
 function canvasBytes(cv) { return new Promise((res, rej) => cv.toBlob(b => b ? b.arrayBuffer().then(a => res(new Uint8Array(a)), rej) : rej(new Error('png')), 'image/png')); }
 function pngBytes(u, w, h) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(u), w, h), 0, 0); return canvasBytes(cv); }
 async function itemAssets(it) {
+  if (it.type === 'cape') return { icon: await pngBytes(b64d(it.armor.pieces.chest.px, N16), 16, 16), tex: await pngBytes(b64d(mapTex(it), N64), 64, 64) };
   if (it.type !== 'armor') return pngBytes(b64d(it.px, N16), 16, 16);
   const icons = {}; for (const p of C.includedPieces(it)) icons[p.key] = await pngBytes(b64d(it.armor.pieces[p.key].px, N16), 16, 16);
   const tex = b64d(it.armor.tex, N64);
@@ -1818,6 +2040,12 @@ function packIcon(it) {
 }
 function problemsFor(it) {
   const nm = it.name.trim() || TYPE_LABEL[it.type];
+  if (it.type === 'cape') {
+    const out = [];
+    if (isEmpty(b64d(mapTex(it), N64))) out.push(`${nm} har ingen mantelbild ännu.`);
+    if (isEmpty(b64d(it.armor.pieces.chest.px, N16))) out.push(`${nm} saknar ikon.`);
+    return out;
+  }
   if (it.type !== 'armor') {
     const out = isEmpty(b64d(it.px, N16)) ? [`${nm} är tomt.`] : [];
     if (it.type === 'item' && it.mat.on && it.mat.craft.on && it.mat.craft.grid.every(g => !g)) out.push(`${nm} har ett tomt recept. Lägg ingredienser i rutorna eller kryssa ur Kan tillverkas på arbetsbänken.`);
@@ -1870,16 +2098,19 @@ function setType(v) {
   const it = active(), was = it.type; if (v === was) return;
   storeSurface();
   if (was === 'item' && it.mat.on) { clearMaterialRefs(it.uid); it.mat.on = false; }
-  if (v === 'armor') clearAllRefs(it.uid);
+  if (v === 'armor' || v === 'cape') clearAllRefs(it.uid);
   it.type = v;
   if (v === 'tool' && it.tpl === 'sword') it.tpl = 'pickaxe';
   if (v === 'food' && (it.tpl === 'sword' || it.tpl === 'pickaxe')) it.tpl = 'apple';
   if (v === 'food' && it.stack === 1) it.stack = 64;
   if (v === 'weapon' && it.tpl !== 'none') it.tpl = 'sword';
   if (v === 'armor') { if (!it.armor) it.armor = newArmor(); surf = 'armor'; piece = 'chest'; if (!it.name.trim() || it.name.startsWith('Föremål')) it.name = 'Min rustning'; }
+  else if (v === 'cape') { if (!it.armor) it.armor = capeArmor(); else C.PIECES.forEach(p => { it.armor.pieces[p.key].on = p.key === 'chest'; }); it.armor.pieces.chest.tpl = 'cape';
+    if (!it.cape) it.cape = newCape(); surf = 'armor'; piece = 'chest'; if (!it.name.trim() || it.name.startsWith('Föremål') || it.name === 'Min rustning') it.name = 'Min mantel'; }
   else surf = 'icon';
   loadActive(); saveProject(); commitView();
   if (v === 'armor' && was !== 'armor') msg('Nu är det en rustning. Välj en färg och tryck Grundmåla för att komma igång.');
+  if (v === 'cape' && was !== 'cape') msg('Nu är det en mantel. Välj form under Egenskaper, en färg, och tryck Grundmåla för att komma igång.');
 }
 function wire() {
   $('#tplSel').innerHTML = '<option value="none">Ingen mall</option>' + Object.entries(C.TEMPLATES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('');
@@ -1888,6 +2119,8 @@ function wire() {
   $('#matSeg').innerHTML = Object.entries(C.ARMOR_MAT).map(([k, m]) => `<button type="button" data-mat="${k}">${m.label}</button>`).join('');
   $('#pieceSeg').innerHTML = C.PIECES.map(p => `<button type="button" data-piece="${p.key}">${p.label}</button>`).join('');
   $('#effectSel').innerHTML = C.EFFECTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('#cEffectSel').innerHTML = $('#effectSel').innerHTML;
+  $('#shapeSeg').innerHTML = Object.entries(C.CAPE_SHAPES).map(([k, S]) => `<button type="button" data-shape="${k}" title="${S.label}">${S.short}</button>`).join('');
   $('#pieceRows').innerHTML = C.PIECES.map(p => `
     <div class="prow" id="prow_${p.key}">
       <label class="chk"><input type="checkbox" id="pOn_${p.key}"> ${p.label}</label>
@@ -1922,6 +2155,15 @@ function wire() {
   $('#bonusChk').addEventListener('change', e => change(it => { it.armor.bonus.on = e.target.checked; }));
   $('#effectSel').addEventListener('change', e => change(it => { it.armor.bonus.effect = e.target.value; }));
   bindSeg('#lvlSeg', 'lvl', v => change(it => { it.armor.bonus.level = Number(v) === 2 ? 2 : 1; }));
+  bindSeg('#shapeSeg', 'shape', v => { const it = active(); if (!it.cape || it.cape.shape === v) return; storeSurface(); it.cape.shape = v; loadActive(); saveProject(); commitView();
+    msg(`Formen är nu ${C.CAPE_SHAPES[v].label.toLowerCase()}. ${isEmpty(armCache) ? 'Tryck Grundmåla för att komma igång.' : 'Varje form har en egen bild, så det ni målade på den förra finns kvar.'}`); });
+  $('#cMade').addEventListener('change', e => change(it => { it.cape.craft = e.target.value; }));
+  $('#cProt').addEventListener('input', e => change(it => { it.armor.pieces.chest.prot = clamp(e.target.value, 1, 8, 2); }));
+  $('#cMul').addEventListener('input', e => change(it => { it.armor.mul = clamp(e.target.value, 1, 60, 15); }));
+  $('#cEnch').addEventListener('change', e => change(it => { it.armor.ench = e.target.checked; }));
+  $('#cBonusChk').addEventListener('change', e => change(it => { it.armor.bonus.on = e.target.checked; }));
+  $('#cEffectSel').addEventListener('change', e => change(it => { it.armor.bonus.effect = e.target.value; }));
+  bindSeg('#cLvlSeg', 'lvl', v => change(it => { it.armor.bonus.level = Number(v) === 2 ? 2 : 1; }));
   bindSeg('#surfSeg', 'surf', v => setSurf(v));
   bindSeg('#pieceSeg', 'piece', v => setPiece(v));
   bindSeg('#modeSeg', 'mode', v => { R.mode = v; markSeg('#modeSeg', 'mode', v); updateModeUI(); });
@@ -1956,17 +2198,20 @@ function wire() {
   $('#prevBtn').addEventListener('click', () => goStep(step - 1)); $('#nextBtn').addEventListener('click', () => goStep(step + 1));
   $('#newBtn').addEventListener('click', () => { const it = newItem(`Föremål ${project.items.length + 1}`); it.tpl = isArmor() ? 'sword' : active().tpl; addItem(it, 'icon'); goStep(0); msg('Ett nytt föremål är tillagt i samlingen.'); $('#itemName').focus(); $('#itemName').select(); });
   $('#newArmorBtn').addEventListener('click', () => { const it = newItem('Min rustning'); it.type = 'armor'; it.armor = newArmor(); addItem(it, 'armor'); goStep(0); msg('En ny rustning är tillagd. Välj en färg och tryck Grundmåla för att komma igång.'); });
+  $('#newCapeBtn').addEventListener('click', () => { const it = newItem('Min mantel'); it.type = 'cape'; it.armor = capeArmor(); it.cape = newCape(); addItem(it, 'armor'); goStep(0);
+    msg('En ny mantel är tillagd. Välj form under Egenskaper, en färg, och tryck Grundmåla för att komma igång.'); });
   $('#exampleBtn').addEventListener('click', () => { addItem(exampleItem(), 'icon'); msg('Månsten är tillagd som exempel. Ta bort den innan ni sparar add-onet om ni inte vill ha med den.'); });
   $('#openBtn').addEventListener('click', () => $('#fileIn').click());
   $('#fileIn').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0]; if (!f) return; const fr = new FileReader();
     fr.onload = () => { const im = new Image(); im.onload = () => {
       const wantW = W, okSize = surf === 'armor' ? im.naturalWidth === 64 && (im.naturalHeight === 32 || im.naturalHeight === 64) : im.naturalWidth === 16 && im.naturalHeight === 16;
-      if (!okSize) { msg(`Bilden är ${im.naturalWidth} × ${im.naturalHeight} pixlar. ${surf === 'armor' ? 'En rustningsbild ska vara 64 × 32 pixlar.' : 'Föremål ska vara 16 × 16 pixlar.'}`); return; }
+      if (!okSize) { msg(`Bilden är ${im.naturalWidth} × ${im.naturalHeight} pixlar. ${surf === 'armor' ? (isCape() ? 'En mantelbild ska vara 64 × 64 eller 64 × 32 pixlar.' : 'En rustningsbild ska vara 64 × 32 pixlar.') : 'Föremål ska vara 16 × 16 pixlar.'}`); return; }
       const c = document.createElement('canvas'); c.width = wantW; c.height = im.naturalHeight; const x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(im, 0, 0);
       const data = x.getImageData(0, 0, wantW, im.naturalHeight).data;
       pushUndo();
-      if (surf === 'armor' && im.naturalHeight === 32) {
+      if (surf === 'armor' && im.naturalHeight === 32 && isCape()) { pix.fill(0); pix.set(data, 0); msg('Bilden är inläst överst på mantelbilden. Ångra med Ctrl+Z om det var fel.'); }
+      else if (surf === 'armor' && im.naturalHeight === 32) {
         const half = pix.length / 2, layer = hover && hover.surf === 'armor' && hover.y >= 32 ? 2 : (piece === 'legs' ? 2 : 1);
         pix.set(data, layer === 2 ? half : 0);
         msg(`Bilden är inläst som lager ${layer}. Ångra med Ctrl+Z om det var fel lager.`);
@@ -2145,7 +2390,7 @@ function setupRecorder(h) {
   snap();
   return { changed, get playing() { return playing; } };
 }
-var recorder = setupRecorder({ title:'Föremålsverkstaden', name:() => active().name || 'Föremål', key:() => active().uid + ':' + surf,
+var recorder = setupRecorder({ title:'Föremålsverkstaden', name:() => active().name || 'Föremål', key:() => active().uid + ':' + surf + (active().cape ? ':' + active().cape.shape : ''),
   getPix:() => pix, setPix:p => { pix = new Uint8ClampedArray(p); }, refresh:() => liveCommit(), spin:k => { if (isArmor()) R.fyaw += .03 * k; else R.yaw += .03 * k; dirty3d = true; },
   gl:() => R.renderer && R.renderer.domElement, paint, ov, msg,
   save:async (blob, filename) => {

@@ -44,7 +44,7 @@ window.FVCore = (() => {
   }
   function itemIds(items) {
     const used = new Set();
-    return items.map(it => { const b = slug(it.name, it.type === 'armor' ? 'rustning' : 'foremal'); let id = b, n = 2; while (used.has(id)) id = b + '_' + n++; used.add(id); return id; });
+    return items.map(it => { const b = slug(it.name, it.type === 'armor' ? 'rustning' : it.type === 'cape' ? 'mantel' : 'foremal'); let id = b, n = 2; while (used.has(id)) id = b + '_' + n++; used.add(id); return id; });
   }
 
   /* ---------- game data ---------- */
@@ -88,6 +88,35 @@ window.FVCore = (() => {
     ['water_breathing', 'Andas under vatten'], ['strength', 'Styrka'], ['regeneration', 'Läkning'], ['resistance', 'Tålighet'],
     ['haste', 'Snabb grävning'], ['slow_falling', 'Långsamt fall']
   ];
+  /* ---------- capes ---------- */
+  /* A cape is worn in the chest slot, like the elytra. Each shape is a few boxes on bones that follow the player's
+     body, head or arms. box = [u, v, w, h, d] on the 64x64 cape picture, origin = where the box sits on the player. */
+  const CAPE_SHAPES = {
+    classic: { label:'Klassisk', short:'Klassisk', help:'Rak mantel från axlarna ner till knäna.', pattern:['##', '##', '##'], regions:[
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 10, 16, 1], bone:'cape', origin:[-5, 8, 3], mirror:true } ] },
+    long: { label:'Lång', short:'Lång', help:'Bredare mantel som räcker ända ner till fötterna.', pattern:['###', '###', '###'], regions:[
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 12, 22, 1], bone:'cape', origin:[-6, 2, 3], mirror:true } ] },
+    short: { label:'Kort axelmantel', short:'Kort', help:'Ett axelstycke runt axlarna och en kort mantel ner till midjan.', pattern:['###', '###'], regions:[
+      { key:'shoulders', name:'Axelstycke', short:'Axlar', box:[0, 0, 18, 5, 6], bone:'mantle', origin:[-9, 19, -3], mirror:true },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 12, 16, 12, 1], bone:'cape', origin:[-8, 10, 3], mirror:true } ] },
+    hood: { label:'Med huva', short:'Med huva', help:'En huva över huvudet och en lång mantel. Huvan är öppen framtill så ansiktet syns.', pattern:['###', '# #', '###'], regions:[
+      { key:'hood', name:'Huva', short:'Huva', box:[0, 0, 9, 9, 9], bone:'hood', origin:[-4.5, 23.5, -4.5], mirror:true, open:[1, 3] },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 20, 12, 20, 1], bone:'cape', origin:[-6, 4, 3], mirror:true } ] },
+    wide: { label:'Vid', short:'Vid', help:'En kappa i tre delar som blir bredare nedåt och räcker till marken.', pattern:['# #', '###', '# #'], regions:[
+      { key:'top', name:'Mantel, övre delen', short:'Övre', box:[0, 0, 10, 8, 1], bone:'cape', origin:[-5, 16, 3], mirror:true, hem:false },
+      { key:'mid', name:'Mantel, mitten', short:'Mitten', box:[0, 10, 12, 8, 1], bone:'cape', origin:[-6, 8, 3], mirror:true, hem:false },
+      { key:'low', name:'Mantel, nedre delen', short:'Nedre', box:[0, 20, 14, 8, 1], bone:'cape', origin:[-7, 0, 3], mirror:true } ] },
+    bat: { label:'Fladdermusvingar', short:'Fladdermus', help:'Två tygvingar som sitter på armarna och följer med när armarna rör sig.', pattern:['# #', '# #', '# #'], regions:[
+      { key:'rwing', name:'Höger vinge', short:'H vinge', box:[0, 0, 8, 16, 1], bone:'rightwing', origin:[-9, 8, 2], mirror:1 },
+      { key:'lwing', name:'Vänster vinge', short:'V vinge', box:[20, 0, 8, 16, 1], bone:'leftwing', origin:[1, 8, 2], mirror:0 } ] }
+  };
+  const CAPE_BONES = {
+    cape: { parent:'body', pivot:[0, 24, 3], sway:6 }, mantle: { parent:'body', pivot:[0, 24, 0] }, hood: { parent:'head', pivot:[0, 24, 0] },
+    rightwing: { parent:'rightArm', pivot:[-5, 22, 0] }, leftwing: { parent:'leftArm', pivot:[5, 22, 0] }
+  };
+  const CAPE_VANILLA = [['minecraft:white_wool', 'Vit ull'], ['minecraft:leather', 'Läder'], ['minecraft:rabbit_hide', 'Kaninskinn'],
+    ['minecraft:string', 'Snöre'], ['minecraft:feather', 'Fjäder'], ['minecraft:phantom_membrane', 'Fantomhinna']];
+  const capeCount = shape => CAPE_SHAPES[shape].pattern.join('').split('#').length - 1;
   const armorDur = (it, key) => Math.max(1, Math.round(it.armor.mul * PIECE[key].dur));
   const pieceName = (it, p) => { const n = (it.armor.pieces[p.key].name || '').trim(); return n || `${p.label} (${(it.name || '').trim() || 'Rustning'})`; };
   const includedPieces = it => PIECES.filter(p => it.armor && it.armor.pieces[p.key].on);
@@ -95,7 +124,7 @@ window.FVCore = (() => {
   function allIds(items) {
     const ids = itemIds(items), used = new Set(ids);
     const pieceIds = items.map((it, i) => {
-      if (it.type !== 'armor' || !it.armor) return null;
+      if (it.type !== 'armor' || !it.armor) return null; /* capes use their item id directly */
       const m = {};
       for (const p of includedPieces(it)) { let pid = `${ids[i]}_${p.suffix}`, n = 2; while (used.has(pid)) pid = `${ids[i]}_${p.suffix}_${n++}`; used.add(pid); m[p.key] = pid; }
       return m;
@@ -172,6 +201,53 @@ window.FVCore = (() => {
     } } };
   }
 
+  function capeItemJson(it, ns, id, repairId) {
+    const a = it.armor, dur = armorDur(it, 'chest');
+    const c = {
+      'minecraft:icon': { textures: { default: `${ns}_${id}` } },
+      'minecraft:display_name': { value: (it.name || '').trim() || 'Mantel' },
+      'minecraft:max_stack_size': 1,
+      'minecraft:wearable': { slot: 'slot.armor.chest', protection: a.pieces.chest.prot },
+      'minecraft:durability': { max_durability: dur, damage_chance: { min: 60, max: 100 } }
+    };
+    if (a.ench) c['minecraft:enchantable'] = { slot: 'armor_torso', value: 15 };
+    if (repairId) c['minecraft:repairable'] = { repair_items: [{ items: [repairId], repair_amount: Math.max(1, Math.round(dur / 4)) }] };
+    c['minecraft:tags'] = { tags: ['minecraft:is_armor'] };
+    if (it.glint) c['minecraft:glint'] = true;
+    if (it.rarity && it.rarity !== 'common') c['minecraft:rarity'] = it.rarity;
+    return { format_version: '1.21.30', 'minecraft:item': { description: { identifier: `${ns}:${id}`, menu_category: { category: 'equipment' } }, components: c } };
+  }
+  function capeGeometryJson(ns, id, shape) {
+    const S = CAPE_SHAPES[shape], need = new Set(S.regions.map(r => r.bone)), bones = [{ name: 'body', pivot: [0, 24, 0] }];
+    if (need.has('hood')) bones.push({ name: 'head', pivot: [0, 24, 0] });
+    if (need.has('rightwing')) bones.push({ name: 'rightArm', pivot: [-5, 22, 0] });
+    if (need.has('leftwing')) bones.push({ name: 'leftArm', pivot: [5, 22, 0] });
+    for (const [name, b] of Object.entries(CAPE_BONES)) {
+      if (!need.has(name)) continue;
+      bones.push({ name, parent: b.parent, pivot: b.pivot, cubes: S.regions.filter(r => r.bone === name)
+        .map(r => ({ origin: r.origin, size: [r.box[2], r.box[3], r.box[4]], uv: [r.box[0], r.box[1]] })) });
+    }
+    return { format_version: '1.12.0', 'minecraft:geometry': [{
+      description: { identifier: `geometry.${ns}.${id}`, texture_width: 64, texture_height: 64, visible_bounds_width: 3, visible_bounds_height: 3.5, visible_bounds_offset: [0, 1.25, 0] },
+      bones }] };
+  }
+  const capeSways = shape => CAPE_SHAPES[shape].regions.some(r => r.bone === 'cape');
+  function capeAttachableJson(ns, id, texBase, shape) {
+    const d = {
+      identifier: `${ns}:${id}`,
+      materials: { default: 'elytra', enchanted: 'elytra_glint' },
+      textures: { default: `textures/models/armor/${texBase}`, enchanted: 'textures/misc/enchanted_actor_glint' },
+      geometry: { default: `geometry.${ns}.${id}` },
+      scripts: { parent_setup: 'variable.chest_layer_visible = 0.0;' },
+      render_controllers: ['controller.render.armor']
+    };
+    if (capeSways(shape)) { d.animations = { sway: `animation.${ns}.mantel.sway` }; d.scripts.animate = ['sway']; }
+    return { format_version: '1.10.0', 'minecraft:attachable': { description: d } };
+  }
+  /* hangs a little out from the back, and flaps up when the player walks, runs or falls */
+  const capeAnimationJson = ns => ({ format_version: '1.8.0', animations: { [`animation.${ns}.mantel.sway`]: { loop: true,
+    bones: { cape: { rotation: [`${CAPE_BONES.cape.sway}.0 + math.clamp(query.cape_flap_amount, 0.0, 1.0) * 80.0`, 0.0, 0.0] } } } } });
+
   function bonusScript(sets) {
     return [
       'import { world, system, EquipmentSlot } from "@minecraft/server";',
@@ -242,7 +318,7 @@ window.FVCore = (() => {
     const base = slug(name, 'foremal');
     const ver = [1, 0, version];
     const { ids, pieceIds } = allIds(project.items);
-    const byUid = {}; project.items.forEach((it, i) => { if (it.type !== 'armor') byUid[it.uid] = `${ns}:${ids[i]}`; });
+    const byUid = {}; project.items.forEach((it, i) => { if (it.type !== 'armor' && it.type !== 'cape') byUid[it.uid] = `${ns}:${ids[i]}`; });
     const resolve = ref => !ref || ref === 'none' ? null : ref.startsWith('own:') ? (byUid[ref.slice(4)] || null) : ref;
     const matOf = ref => { const r = ref ? resolve('own:' + ref) : null; return r; };
     const bp = base + '_BP', rp = base + '_RP', U = project.uuids;
@@ -253,6 +329,7 @@ window.FVCore = (() => {
       const pieces = {}; for (const p of includedPieces(it)) pieces[p.eq] = `${ns}:${pieceIds[i][p.key]}`;
       if (Object.keys(pieces).length) sets.push({ pieces, effect: it.armor.bonus.effect, amplifier: it.armor.bonus.level - 1 });
     });
+    project.items.forEach((it, i) => { if (it.type === 'cape' && it.armor.bonus.on) sets.push({ pieces: { Chest: `${ns}:${ids[i]}` }, effect: it.armor.bonus.effect, amplifier: it.armor.bonus.level - 1 }); });
     const modules = [{ type: 'data', uuid: U.bpM, version: ver }];
     const deps = [{ uuid: U.rpH, version: ver }];
     if (sets.length) {
@@ -268,6 +345,7 @@ window.FVCore = (() => {
     files.push({ name: `${bp}/pack_icon.png`, data: icon });
     const td = {};
     const rpFiles = [];
+    let capeAnim = false;
     project.items.forEach((it, i) => {
       if (it.type === 'armor') {
         const texBase = `${ns}_${ids[i]}`;
@@ -280,6 +358,15 @@ window.FVCore = (() => {
         }
         rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}_1.png`, data: assets[i].layer1 });
         rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}_2.png`, data: assets[i].layer2 });
+      } else if (it.type === 'cape') {
+        const id = ids[i], texBase = `${ns}_${id}`, shape = it.cape.shape;
+        files.push({ name: `${bp}/items/${id}.json`, data: J(capeItemJson(it, ns, id, resolve(it.cape.craft))) });
+        rpFiles.push({ name: `${rp}/attachables/${id}.json`, data: J(capeAttachableJson(ns, id, texBase, shape)) });
+        rpFiles.push({ name: `${rp}/models/entity/${id}.geo.json`, data: J(capeGeometryJson(ns, id, shape)) });
+        rpFiles.push({ name: `${rp}/textures/models/armor/${texBase}.png`, data: assets[i].tex });
+        rpFiles.push({ name: `${rp}/textures/items/${id}.png`, data: assets[i].icon });
+        td[`${ns}_${id}`] = { textures: `textures/items/${id}` };
+        if (capeSways(shape)) capeAnim = true;
       } else {
         files.push({ name: `${bp}/items/${ids[i]}.json`, data: J(itemJson(it, ns, ids[i], it.type === 'weapon' ? matOf(it.weapon.madeOf) : it.type === 'tool' ? matOf(it.tool.madeOf) : null)) });
         rpFiles.push({ name: `${rp}/textures/items/${ids[i]}.png`, data: assets[i] });
@@ -295,6 +382,7 @@ window.FVCore = (() => {
       }
       if (it.type === 'armor') { const m = matOf(it.armor.madeOf); if (m) for (const p of includedPieces(it)) { const pid = pieceIds[i][p.key];
         recipes.push([`${pid}_recept`, shaped(`${ns}:${pid}_recept`, GEAR_PATTERNS[p.key], { '#': { item: m } }, `${ns}:${pid}`, 1, m)]); } }
+      if (it.type === 'cape') { const m = resolve(it.cape.craft); if (m) recipes.push([`${ids[i]}_recept`, shaped(`${self}_recept`, CAPE_SHAPES[it.cape.shape].pattern, { '#': { item: m } }, self, 1, m)]); }
       if (it.type === 'weapon' || it.type === 'tool') { const m = matOf(it.type === 'weapon' ? it.weapon.madeOf : it.tool.madeOf); if (m) {
         const pat = GEAR_PATTERNS[it.type === 'weapon' ? 'sword' : it.tool.kind];
         recipes.push([`${ids[i]}_recept`, shaped(`${self}_recept`, pat, { '#': { item: m }, '|': { item: 'minecraft:stick' } }, self, 1, m)]); } }
@@ -308,6 +396,7 @@ window.FVCore = (() => {
     }) });
     files.push({ name: `${rp}/pack_icon.png`, data: icon });
     files.push({ name: `${rp}/textures/item_texture.json`, data: J({ resource_pack_name: name, texture_name: 'atlas.items', texture_data: td }) });
+    if (capeAnim) rpFiles.push({ name: `${rp}/animations/${ns}_mantel.animation.json`, data: J(capeAnimationJson(ns)) });
     files.push(...rpFiles);
     return { files, ns, ids, pieceIds, base, sets, recipes: recipes.map(r => r[0]) };
   }
@@ -355,6 +444,10 @@ window.FVCore = (() => {
       E, E, '...##########...', '...##########...', '...##########...', '...####..####...', '...####..####...', '...###....###...',
       '...###....###...', '...###....###...', '...###....###...', '...###....###...', '...###....###...', '...###....###...', E, E
     ]) },
+    cape: { label:'Mantel', m: ascii([
+      E, '.....######.....', '....########....', '....########....', '...##########...', '...##########...', '...##########...', '..############..',
+      '..############..', '..############..', '.##############.', '.##############.', '.##############.', '.##############.', '.###..####..###.', E
+    ]) },
     boots: { label:'Kängor', m: ascii([
       E, E, E, E, E, E, '....###....###..', '....###....###..',
       '....###....###..', '....###....###..', '..#####..#####..', '.######.######..', '.######.######..', E, E, E
@@ -362,5 +455,6 @@ window.FVCore = (() => {
   };
 
   return { zipStore, crc32, slug, itemIds, allIds, itemJson, armorItemJson, attachableJson, bonusScript, buildAddon, gridPattern, VANILLA, VANILLA_NAME, SMELTABLE, GEAR_PATTERNS,
-    TIERS, TOOLKIND, toolDamage, TEMPLATES, PIECES, PIECE, ARMOR_MAT, REPAIR, EFFECTS, armorDur, pieceName, includedPieces };
+    TIERS, TOOLKIND, toolDamage, TEMPLATES, PIECES, PIECE, ARMOR_MAT, REPAIR, EFFECTS, armorDur, pieceName, includedPieces,
+    CAPE_SHAPES, CAPE_BONES, CAPE_VANILLA, capeCount, capeItemJson, capeGeometryJson, capeAttachableJson, capeAnimationJson };
 })();
