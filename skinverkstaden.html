@@ -199,6 +199,11 @@ button,label,select,a{touch-action:manipulation}
 .reclock>div{display:grid;gap:10px;min-width:min(300px,100%);padding:20px 24px;border-radius:10px;background:var(--panel);color:var(--ink);text-align:center;font-weight:700}
 .reclock progress{width:100%;accent-color:var(--accent)}
 .reclock small{font-weight:400;color:var(--muted)}
+.savemsg{margin:0;padding:10px 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel-2);font-size:14px;line-height:1.45}
+.savemsg.ok{border-color:var(--ok, #2C8A55)}
+.savemsg.warn{border-color:var(--danger, #C0392F)}
+.savemsg .btn{margin-top:8px}
+.savemsg a{font-weight:700}
 </style>
 </head>
 <body>
@@ -343,6 +348,7 @@ button,label,select,a{touch-action:manipulation}
             <div class="namerow"><input id="skinName" value="min-skin" maxlength="40" autocomplete="off" spellcheck="false"><span class="ext">.png</span></div>
             <button class="btn primary" id="saveBtn" type="button">Spara PNG</button>
           </div>
+          <div class="savemsg" id="saveMsg" role="status" aria-live="polite" hidden></div>
         </div>
         <p class="note">Utkastet sparas automatiskt i den här webbläsaren. Om Spara inte fungerar: högerklicka på bilden och välj Spara bild som.</p>
         <div class="upload">
@@ -1004,21 +1010,36 @@ function paintExample() {
 const STANDALONE = !(window.claude && typeof window.claude.use === 'function');
 const downloadsP = STANDALONE ? Promise.resolve(null) : window.claude.use('downloads').catch(() => null);
 function saveLocal(name, blob) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); }
+/* The answer to a save is also shown right under the save button: the message line under the map is often scrolled out of view. */
+const SITE_URL = 'https://krajdan.github.io/skinsverkstan/';
+let saveWait = 0;
+function saveSay(text, kind, extra) {
+  clearTimeout(saveWait);
+  const el = $('#saveMsg'); el.hidden = false; el.className = 'savemsg' + (kind ? ' ' + kind : ''); el.textContent = text;
+  if (extra && extra.page) { const a = document.createElement('a'); a.href = SITE_URL + extra.page; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Öppna verkstaden på webbsidan'; el.append(' ', a); }
+  if (extra && extra.button) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = extra.button; b.addEventListener('click', extra.run); el.append(document.createElement('br'), b); }
+  if (kind !== 'wait') msg(text);
+}
+/* the viewer asks before a file is saved; if nothing seems to happen, say where else it works */
+function saveWaiting(page) {
+  saveSay('Väntar på att du godkänner att filen sparas …', 'wait');
+  saveWait = setTimeout(() => saveSay('Händer inget? Då kan den här vyn inte spara filer.', 'warn', { page }), 15000);
+}
 async function savePng() {
   const raw = $('#skinName').value.trim() || 'min-skin';
   const name = raw.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'min-skin';
   const blob = await new Promise(r => paint.toBlob(r, 'image/png'));
   const dl = await downloadsP;
   if (!dl) {
-    if (STANDALONE) { saveLocal(name + '.png', blob); msg(`${name}.png är sparad i Hämtade filer. I Minecraft går du till Omklädningsrummet, Importera och Välj nytt skin${matchMedia('(pointer: coarse)').matches ? ', och hittar bilden i Hämtade filer' : ''}.`); return; }
-    msg('Spara-knappen fungerar inte här. Högerklicka på bilden under Spara och välj Spara bild som.'); return;
+    if (STANDALONE) { saveLocal(name + '.png', blob); saveSay(`${name}.png är sparad i Hämtade filer. I Minecraft går du till Omklädningsrummet, Importera och Välj nytt skin${matchMedia('(pointer: coarse)').matches ? ', och hittar bilden i Hämtade filer' : ''}.`, 'ok'); return; }
+    saveSay('Den här vyn kan inte spara filer. Högerklicka på bilden under Spara och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' }); return;
   }
-  try { await dl.save({ filename: name + '.png', data: blob }); msg(`${name}.png är sparad. Ladda upp den i Minecraft.`); }
+  try { saveWaiting('skinverkstaden.html'); await dl.save({ filename: name + '.png', data: blob }); saveSay(`${name}.png är sparad. Ladda upp den i Minecraft.`, 'ok'); }
   catch (err) {
     const code = err && err.code;
-    if (code === 'declined') msg('Ingen fil sparades.');
-    else if (code === 'rate_limited') msg('Vänta en liten stund och försök igen.');
-    else msg('Det gick inte att spara här. Högerklicka på bilden under Spara och välj Spara bild som.');
+    if (code === 'declined') saveSay('Ingen fil sparades.', 'warn');
+    else if (code === 'rate_limited') saveSay('Vänta en liten stund och försök igen.', 'warn');
+    else saveSay('Det gick inte att spara här. Högerklicka på bilden under Spara och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' });
   }
 }
 

@@ -193,6 +193,11 @@ button,label,select,a{touch-action:manipulation}
 .reclock>div{display:grid;gap:10px;min-width:min(300px,100%);padding:20px 24px;border-radius:10px;background:var(--panel);color:var(--ink);text-align:center;font-weight:700}
 .reclock progress{width:100%;accent-color:var(--accent)}
 .reclock small{font-weight:400;color:var(--muted)}
+.savemsg{margin:0;padding:10px 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel-2);font-size:14px;line-height:1.45}
+.savemsg.ok{border-color:var(--ok, #2C8A55)}
+.savemsg.warn{border-color:var(--danger, #C0392F)}
+.savemsg .btn{margin-top:8px}
+.savemsg a{font-weight:700}
 </style>
 
 <div class="app">
@@ -455,6 +460,7 @@ button,label,select,a{touch-action:manipulation}
           </div>
           <span class="ver" id="verLine"></span>
           <button class="btn primary" id="exportBtn" type="button">Spara add-on (.zip)</button>
+          <div class="savemsg" id="saveMsg" role="status" aria-live="polite" hidden></div>
           <p class="note" id="expNote" style="margin:0">Dubbelklicka sedan på Installera i Minecraft på skrivbordet, så öppnas add-onet i spelet. Guiden visar resten.</p>
         </div>
       </section>
@@ -1136,25 +1142,47 @@ function problemsFor(m) {
   if (m.behavior === 'pet' && !m.tame) out.push(`${nm} behöver något att tämjas med.`);
   return out;
 }
-async function exportAddon() {
+/* The answer to a save is also shown right under the save button: the message line under the map is often scrolled out of view. */
+const SITE_URL = 'https://krajdan.github.io/skinsverkstan/';
+let saveWait = 0;
+function saveSay(text, kind, extra) {
+  clearTimeout(saveWait);
+  const el = $('#saveMsg'); el.hidden = false; el.className = 'savemsg' + (kind ? ' ' + kind : ''); el.textContent = text;
+  if (extra && extra.page) { const a = document.createElement('a'); a.href = SITE_URL + extra.page; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Öppna verkstaden på webbsidan'; el.append(' ', a); }
+  if (extra && extra.button) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = extra.button; b.addEventListener('click', extra.run); el.append(document.createElement('br'), b); }
+  if (kind !== 'wait') msg(text);
+}
+/* the viewer asks before a file is saved; if nothing seems to happen, say where else it works */
+function saveWaiting(page) {
+  saveSay('Väntar på att du godkänner att filen sparas …', 'wait');
+  saveWait = setTimeout(() => saveSay('Händer inget? Då kan den här vyn inte spara filer.', 'warn', { page }), 15000);
+}
+async function exportAddon(onlyReady) {
   active().tex[active().body] = b64e(pix);
-  const probs = project.items.flatMap(problemsFor);
-  if (probs.length) { msg(`${probs[0]}${probs.length > 1 ? ` Det finns ${probs.length - 1} saker till att fixa.` : ''}`); return; }
-  const ns = C.slug(project.ns, 'verkstad'); if (ns === 'minecraft') { msg('Förledet kan inte vara minecraft. Välj ett eget, till exempel verkstad.'); return; }
+  const probs = project.items.flatMap(problemsFor), ready = project.items.filter(m => !problemsFor(m).length);
+  if (probs.length && !onlyReady) {
+    saveSay(`${probs[0]}${probs.length > 1 ? ` Det finns ${probs.length - 1} saker till att fixa.` : ''} ${ready.length ? 'Fixa det, eller spara bara de mobbar som är färdiga.' : 'Fixa det först.'}`, 'warn',
+      ready.length ? { button:`Spara bara de färdiga (${ready.length} st)`, run:() => exportAddon(true) } : null);
+    return;
+  }
+  const items = onlyReady ? ready : project.items, left = project.items.filter(m => !items.includes(m));
+  if (!items.length) { saveSay('Ingen mobb är färdig att spara ännu.', 'warn'); return; }
+  const ns = C.slug(project.ns, 'verkstad'); if (ns === 'minecraft') { saveSay('Förledet kan inte vara minecraft. Välj ett eget, till exempel verkstad.', 'warn'); return; }
   const btn = $('#exportBtn'); btn.textContent = 'Packar…';
+  const without = left.length ? ` Inte med: ${left.map(m => m.name.trim() || 'Mobben').join(', ')}.` : '';
   try {
-    const version = project.version + 1, pngs = [];
-    for (const m of project.items) pngs.push(await pngBytes(b64d(m.tex[m.body], NB(m.body)), SZ(m.body), SZ(m.body)));
-    const { files, base } = C.buildAddon(project, version, pngs, await packIcon(project.items[0]));
+    const version = project.version + 1, pngs = [], part = Object.assign({}, project, { items });
+    for (const m of items) pngs.push(await pngBytes(b64d(m.tex[m.body], NB(m.body)), SZ(m.body), SZ(m.body)));
+    const { files, base } = C.buildAddon(part, version, pngs, await packIcon(items[0]));
     const zip = C.zipStore(files), dl = await downloadsP;
-    const done = name => { project.version = version; saveProject(); renderColl(); goStep(6); msg(name); };
+    const done = name => { project.version = version; saveProject(); renderColl(); goStep(6); saveSay(name, 'ok'); };
     if (!dl) {
-      if (STANDALONE) { saveLocal(`${base}.mcaddon`, new Blob([zip], { type:'application/octet-stream' })); done(`${base}.mcaddon är sparad i Hämtade filer som version 1.0.${version}. ${OPEN_SHORT}`); return; }
-      msg('Spara fungerar inte i den här vyn. Öppna sidan i claude.ai i en webbläsare och försök igen.'); return;
+      if (STANDALONE) { saveLocal(`${base}.mcaddon`, new Blob([zip], { type:'application/octet-stream' })); done(`${base}.mcaddon är sparad i Hämtade filer som version 1.0.${version}.${without} ${OPEN_SHORT}`); return; }
+      saveSay('Den här vyn kan inte spara filer.', 'warn', { page:'mobverkstaden.html' }); return;
     }
-    try { await dl.save({ filename:`${base}.zip`, data:new Blob([zip], { type:'application/zip' }) }); done(`${base}.zip är sparad som version 1.0.${version}. Dubbelklicka på Installera i Minecraft på skrivbordet.`); }
-    catch (err) { const code = err && err.code; msg(code === 'declined' ? 'Ingen fil sparades.' : code === 'rate_limited' ? 'Vänta en liten stund och försök igen.' : 'Det gick inte att spara filen här.'); }
-  } catch (e) { msg('Något gick fel när add-onet packades. Försök igen.'); }
+    try { saveWaiting('mobverkstaden.html'); await dl.save({ filename:`${base}.zip`, data:new Blob([zip], { type:'application/zip' }) }); done(`${base}.zip är sparad som version 1.0.${version}.${without} Dubbelklicka på Installera i Minecraft på skrivbordet.`); }
+    catch (err) { const code = err && err.code; if (code === 'declined') saveSay('Ingen fil sparades.', 'warn'); else if (code === 'rate_limited') saveSay('Vänta en liten stund och försök igen.', 'warn'); else saveSay('Det gick inte att spara filen här.', 'warn', { page:'mobverkstaden.html' }); }
+  } catch (e) { saveSay('Något gick fel när add-onet packades. Försök igen.', 'warn'); }
   finally { btn.textContent = EXPORT_LABEL; }
 }
 
@@ -1218,7 +1246,7 @@ function wire() {
   $('#addonName').addEventListener('input', e => { project.name = e.target.value; saveProject(); });
   $('#nsIn').addEventListener('input', e => { project.ns = e.target.value; saveProject(); renderLines(); if (step === 6) renderStep(); });
   $('#nsIn').addEventListener('blur', () => { project.ns = C.slug(project.ns, 'verkstad'); saveProject(); renderColl(); renderLines(); });
-  $('#exportBtn').addEventListener('click', exportAddon);
+  $('#exportBtn').addEventListener('click', () => exportAddon(false));
   $('#prevBtn').addEventListener('click', () => goStep(step - 1)); $('#nextBtn').addEventListener('click', () => goStep(step + 1));
   $('#newBtn').addEventListener('click', () => { active().tex[active().body] = b64e(pix); addMob(newMob(`Mob ${project.items.length + 1}`)); goStep(0); msg('En ny mob är tillagd. Välj kropp och tryck Grundmåla för att komma igång.'); $('#mobName').focus(); $('#mobName').select(); });
   $('#exampleBtn').addEventListener('click', () => { active().tex[active().body] = b64e(pix); addMob(exampleDragon()); msg('Gnistdrake är tillagd som exempel. Ta bort den innan ni sparar om ni inte vill ha med den.'); });
