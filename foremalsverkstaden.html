@@ -660,26 +660,28 @@ button,label,select,a{touch-action:manipulation}
      body, head or arms. box = [u, v, w, h, d] on the 64x64 cape picture, origin = where the box sits on the player. */
   const CAPE_SHAPES = {
     classic: { label:'Klassisk', short:'Klassisk', help:'Rak mantel från axlarna ner till knäna.', pattern:['##', '##', '##'], regions:[
-      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 10, 16, 1], bone:'cape', origin:[-5, 8, 3], mirror:true } ] },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 10, 16, 1], bone:'vk_mantel', origin:[-5, 8, 3], mirror:true } ] },
     long: { label:'Lång', short:'Lång', help:'Bredare mantel som räcker ända ner till fötterna.', pattern:['###', '###', '###'], regions:[
-      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 12, 22, 1], bone:'cape', origin:[-6, 2, 3], mirror:true } ] },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 0, 12, 22, 1], bone:'vk_mantel', origin:[-6, 2, 3], mirror:true } ] },
     short: { label:'Kort axelmantel', short:'Kort', help:'Ett axelstycke runt axlarna och en kort mantel ner till midjan.', pattern:['###', '###'], regions:[
-      { key:'shoulders', name:'Axelstycke', short:'Axlar', box:[0, 0, 18, 5, 6], bone:'mantle', origin:[-9, 19, -3], mirror:true },
-      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 12, 16, 12, 1], bone:'cape', origin:[-8, 10, 3], mirror:true } ] },
+      { key:'shoulders', name:'Axelstycke', short:'Axlar', box:[0, 0, 18, 5, 6], bone:'vk_axlar', origin:[-9, 19, -3], mirror:true },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 12, 16, 12, 1], bone:'vk_mantel', origin:[-8, 10, 3], mirror:true } ] },
     hood: { label:'Med huva', short:'Med huva', help:'En huva över huvudet och en lång mantel. Huvan är öppen framtill så ansiktet syns.', pattern:['###', '# #', '###'], regions:[
-      { key:'hood', name:'Huva', short:'Huva', box:[0, 0, 9, 9, 9], bone:'hood', origin:[-4.5, 23.5, -4.5], mirror:true, open:[1, 3] },
-      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 20, 12, 20, 1], bone:'cape', origin:[-6, 4, 3], mirror:true } ] },
+      { key:'hood', name:'Huva', short:'Huva', box:[0, 0, 9, 9, 9], bone:'vk_huva', origin:[-4.5, 23.5, -4.5], mirror:true, open:[1, 3] },
+      { key:'cape', name:'Mantel', short:'Mantel', box:[0, 20, 12, 20, 1], bone:'vk_mantel', origin:[-6, 4, 3], mirror:true } ] },
     wide: { label:'Vid', short:'Vid', help:'En kappa i tre delar som blir bredare nedåt och räcker till marken.', pattern:['# #', '###', '# #'], regions:[
-      { key:'top', name:'Mantel, övre delen', short:'Övre', box:[0, 0, 10, 8, 1], bone:'cape', origin:[-5, 16, 3], mirror:true, hem:false },
-      { key:'mid', name:'Mantel, mitten', short:'Mitten', box:[0, 10, 12, 8, 1], bone:'cape', origin:[-6, 8, 3], mirror:true, hem:false },
-      { key:'low', name:'Mantel, nedre delen', short:'Nedre', box:[0, 20, 14, 8, 1], bone:'cape', origin:[-7, 0, 3], mirror:true } ] },
+      { key:'top', name:'Mantel, övre delen', short:'Övre', box:[0, 0, 10, 8, 1], bone:'vk_mantel', origin:[-5, 16, 3], mirror:true, hem:false },
+      { key:'mid', name:'Mantel, mitten', short:'Mitten', box:[0, 10, 12, 8, 1], bone:'vk_mantel', origin:[-6, 8, 3], mirror:true, hem:false },
+      { key:'low', name:'Mantel, nedre delen', short:'Nedre', box:[0, 20, 14, 8, 1], bone:'vk_mantel', origin:[-7, 0, 3], mirror:true } ] },
     bat: { label:'Fladdermusvingar', short:'Fladdermus', help:'Två tygvingar som sitter på armarna och följer med när armarna rör sig.', pattern:['# #', '# #', '# #'], regions:[
-      { key:'rwing', name:'Höger vinge', short:'H vinge', box:[0, 0, 8, 16, 1], bone:'rightwing', origin:[-9, 8, 2], mirror:1 },
-      { key:'lwing', name:'Vänster vinge', short:'V vinge', box:[20, 0, 8, 16, 1], bone:'leftwing', origin:[1, 8, 2], mirror:0 } ] }
+      { key:'rwing', name:'Höger vinge', short:'H vinge', box:[0, 0, 8, 16, 1], bone:'vk_hoger_vinge', origin:[-9, 8, 2], mirror:1 },
+      { key:'lwing', name:'Vänster vinge', short:'V vinge', box:[20, 0, 8, 16, 1], bone:'vk_vanster_vinge', origin:[1, 8, 2], mirror:0 } ] }
   };
+  /* Our own bones get names of their own: a bone called "cape" would be glued to the player's own cape bone,
+     which is turned around and sits differently on different skins, so the mantle ended up in front of the chest. */
   const CAPE_BONES = {
-    cape: { parent:'body', pivot:[0, 24, 3], sway:6 }, mantle: { parent:'body', pivot:[0, 24, 0] }, hood: { parent:'head', pivot:[0, 24, 0] },
-    rightwing: { parent:'rightArm', pivot:[-5, 22, 0] }, leftwing: { parent:'leftArm', pivot:[5, 22, 0] }
+    vk_mantel: { parent:'body', pivot:[0, 24, 3], sway:6 }, vk_axlar: { parent:'body', pivot:[0, 24, 0] }, vk_huva: { parent:'head', pivot:[0, 24, 0] },
+    vk_hoger_vinge: { parent:'rightArm', pivot:[-5, 22, 0] }, vk_vanster_vinge: { parent:'leftArm', pivot:[5, 22, 0] }
   };
   const CAPE_VANILLA = [['minecraft:white_wool', 'Vit ull'], ['minecraft:leather', 'Läder'], ['minecraft:rabbit_hide', 'Kaninskinn'],
     ['minecraft:string', 'Snöre'], ['minecraft:feather', 'Fjäder'], ['minecraft:phantom_membrane', 'Fantomhinna']];
@@ -786,9 +788,9 @@ button,label,select,a{touch-action:manipulation}
   }
   function capeGeometryJson(ns, id, shape) {
     const S = CAPE_SHAPES[shape], need = new Set(S.regions.map(r => r.bone)), bones = [{ name: 'body', pivot: [0, 24, 0] }];
-    if (need.has('hood')) bones.push({ name: 'head', pivot: [0, 24, 0] });
-    if (need.has('rightwing')) bones.push({ name: 'rightArm', pivot: [-5, 22, 0] });
-    if (need.has('leftwing')) bones.push({ name: 'leftArm', pivot: [5, 22, 0] });
+    if (need.has('vk_huva')) bones.push({ name: 'head', pivot: [0, 24, 0] });
+    if (need.has('vk_hoger_vinge')) bones.push({ name: 'rightArm', pivot: [-5, 22, 0] });
+    if (need.has('vk_vanster_vinge')) bones.push({ name: 'leftArm', pivot: [5, 22, 0] });
     for (const [name, b] of Object.entries(CAPE_BONES)) {
       if (!need.has(name)) continue;
       bones.push({ name, parent: b.parent, pivot: b.pivot, cubes: S.regions.filter(r => r.bone === name)
@@ -798,7 +800,7 @@ button,label,select,a{touch-action:manipulation}
       description: { identifier: `geometry.${ns}.${id}`, texture_width: 64, texture_height: 64, visible_bounds_width: 3, visible_bounds_height: 3.5, visible_bounds_offset: [0, 1.25, 0] },
       bones }] };
   }
-  const capeSways = shape => CAPE_SHAPES[shape].regions.some(r => r.bone === 'cape');
+  const capeSways = shape => CAPE_SHAPES[shape].regions.some(r => r.bone === 'vk_mantel');
   function capeAttachableJson(ns, id, texBase, shape) {
     const d = {
       identifier: `${ns}:${id}`,
@@ -813,7 +815,7 @@ button,label,select,a{touch-action:manipulation}
   }
   /* hangs a little out from the back, and flaps up when the player walks, runs or falls */
   const capeAnimationJson = ns => ({ format_version: '1.8.0', animations: { [`animation.${ns}.mantel.sway`]: { loop: true,
-    bones: { cape: { rotation: [`${CAPE_BONES.cape.sway}.0 + math.clamp(query.cape_flap_amount, 0.0, 1.0) * 80.0`, 0.0, 0.0] } } } } });
+    bones: { vk_mantel: { rotation: [`${CAPE_BONES.vk_mantel.sway}.0 + math.clamp(query.cape_flap_amount, 0.0, 1.0) * 80.0`, 0.0, 0.0] } } } } });
 
   function bonusScript(sets) {
     return [
