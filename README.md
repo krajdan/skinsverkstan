@@ -2,7 +2,7 @@
 
 Tre verkstäder där man målar egna saker till Minecraft Bedrock direkt i webbläsaren:
 
-- **Skinverkstaden**: egna skins (PNG)
+- **Skinverkstaden**: egna skins (PNG), sparade i en lista i webbläsaren
 - **Föremålsverkstaden**: mat, vapen, verktyg, rustningar, mantlar och material med recept (add-on)
 - **Mobverkstaden**: djur, monster och drakar som kan tämjas och ridas (add-on)
 
