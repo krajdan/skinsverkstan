@@ -190,6 +190,18 @@ button,label,select,a{touch-action:manipulation}
 .savemsg.warn{border-color:var(--danger, #C0392F)}
 .savemsg .btn{margin-top:8px}
 .savemsg a{font-weight:700}
+/* the collection: every skin is kept, with a small front view */
+.coll{list-style:none;margin:12px 0 0;padding:0 2px 2px 0;display:grid;gap:6px;max-height:360px;overflow:auto;overscroll-behavior:contain}
+.coll li{display:flex;align-items:center;gap:8px}
+.coll .pick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--panel);border-radius:var(--r);padding:5px 10px;cursor:pointer;text-align:left;min-height:54px}
+.coll .pick:hover{border-color:var(--line-strong)}
+.coll .pick[aria-current="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.coll canvas{width:20px;height:40px;image-rendering:pixelated;flex:none}
+.coll .meta{min-width:0}
+.coll .nm{font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coll .ty{font-size:13px;color:var(--muted)}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
+.collbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 </style>
 
 <div class="app">
@@ -321,18 +333,23 @@ button,label,select,a{touch-action:manipulation}
         </div>
       </section>
 
-      <section class="card" aria-label="Spara">
-        <h2>Spara</h2>
+      <section class="card" aria-label="Våra skins och spara">
+        <div class="card-head"><h2>Våra skins</h2><span class="lbl" id="collCount"></span></div>
+        <ul class="coll" id="collList" aria-label="Alla skins, välj en för att måla på den"></ul>
+        <div class="collbar">
+          <button class="btn small" id="addBtn" type="button">Ny skin</button>
+          <button class="btn small" id="copyBtn" type="button">Gör en kopia</button>
+        </div>
         <div class="saverow">
           <img id="preview" alt="Skinnet som PNG-bild, 64 gånger 64 pixlar" width="64" height="64">
           <div class="savefields">
-            <label for="skinName">Filnamn</label>
-            <div class="namerow"><input id="skinName" value="min-skin" maxlength="40" autocomplete="off" spellcheck="false"><span class="ext">.png</span></div>
+            <label for="skinName">Namn på skinnet</label>
+            <div class="namerow"><input id="skinName" value="Min skin" maxlength="40" autocomplete="off" spellcheck="false"><span class="ext">.png</span></div>
             <button class="btn primary" id="saveBtn" type="button">Spara PNG</button>
           </div>
           <div class="savemsg" id="saveMsg" role="status" aria-live="polite" hidden></div>
         </div>
-        <p class="note">Utkastet sparas automatiskt i den här webbläsaren. Om Spara inte fungerar: högerklicka på bilden och välj Spara bild som.</p>
+        <p class="note">Alla skins i listan sparas automatiskt i den här webbläsaren. Spara PNG sparar skinnet som är valt. Om Spara inte fungerar: högerklicka på bilden och välj Spara bild som.</p>
         <div class="upload">
           <p><b>Java:</b> Minecraft Launcher, fliken Skins, New Skin.</p>
           <p><b>Bedrock:</b> Dressing Room, Classic Skin, Owned, Import.</p>
@@ -351,7 +368,7 @@ button,label,select,a{touch-action:manipulation}
 <script>
 (() => {
 'use strict';
-const N = 64, KEY = 'skinverkstaden.v1';
+const N = 64, OLD_KEY = 'skinverkstaden.v1', KEY = 'skinverkstaden.v2';
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const paint = $('#paint'), pctx = paint.getContext('2d', { willReadFrequently: true });
@@ -421,10 +438,18 @@ function set(x, y, r, g, b, a = 255) {
 const DOLL = [[210,210,210],[140,140,140],[169,169,169],[190,190,190],[169,169,169],[154,154,154]];
 const isDollC = (c, fi) => c[3] === 255 && c[0] === DOLL[fi][0] && c[1] === DOLL[fi][1] && c[2] === DOLL[fi][2];
 function fillFace(f, c, a = 255) { let ch = false; for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) if (set(x, y, c[0], c[1], c[2], a)) ch = true; return ch; }
-function makeDoll() {
-  pix = pctx.createImageData(N, N);
-  parts.filter(p => p.layer === 1).forEach(p => p.faces.forEach(f => fillFace(f, DOLL[f.fi])));
+/* parts for either arm width, for dolls and thumbnails of skins that are not on the bench */
+const PARTS_FOR = {};
+const partsFor = isSlim => PARTS_FOR[isSlim] || (PARTS_FOR[isSlim] = makeParts(isSlim));
+function dollData(isSlim) {
+  const d = new Uint8ClampedArray(N * N * 4);
+  partsFor(isSlim).filter(p => p.layer === 1).forEach(p => p.faces.forEach(f => {
+    const c = DOLL[f.fi];
+    for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) { const i = (y * N + x) * 4; d[i] = c[0]; d[i+1] = c[1]; d[i+2] = c[2]; d[i+3] = 255; }
+  }));
+  return d;
 }
+function makeDoll() { pix = new ImageData(dollData(slim), N, N); }
 
 /* ---------- colors ---------- */
 const toHex = c => '#' + c.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -469,15 +494,24 @@ let saveTimer = null, msgTimer = null;
 function liveCommit() { pctx.putImageData(pix, 0, 0); drawLogo(); dirty3d = true; }
 function commit(save = true) { liveCommit(); overlayDirty = true; if (save) scheduleSave(); }
 function drawLogo() { lctx.clearRect(0, 0, 8, 8); lctx.drawImage(paint, 8, 8, 8, 8, 0, 0, 8, 8); lctx.drawImage(paint, 40, 8, 8, 8, 0, 0, 8, 8); }
-function scheduleSave() {
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
+/* the skin on the bench goes back into the collection, and the whole collection is written to the browser */
+function flushSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const url = paint.toDataURL('image/png'); $('#preview').src = url;
-    try { localStorage.setItem(KEY, JSON.stringify({ png:url, slim, step, maxStep, recent })); } catch (e) {}
-  }, 300);
+  if (!store || loading) return;
+  const s = act(), url = paint.toDataURL('image/png');
+  $('#preview').src = url;
+  s.png = url; s.slim = slim;
+  pxCache.set(s.uid, { png:url, data:new Uint8ClampedArray(pix.data) });
+  writeStore(); updateActiveRow();
+}
+let fullWarned = false;
+function writeStore() {
+  try { localStorage.setItem(KEY, JSON.stringify({ v:2, skins:store.skins, active:store.active, step, maxStep, recent })); fullWarned = false; }
+  catch (e) { if (!fullWarned) { fullWarned = true; msg('Webbläsarens minne är fullt, så de senaste ändringarna sparas inte. Spara skinsen som PNG och ta bort några ur Våra skins.'); } }
 }
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => { m.textContent = ''; }, 7000); }
-const undoS = [], redoS = [];
+let undoS = [], redoS = [];
 let strokeSnap = null, strokeChanged = false, strokeVisited = null;
 function pushUndo() { undoS.push(new Uint8ClampedArray(pix.data)); if (undoS.length > 80) undoS.shift(); redoS.length = 0; updateUndo(); }
 function beginStroke() { strokeSnap = new Uint8ClampedArray(pix.data); strokeChanged = false; strokeVisited = new Set(); }
@@ -489,8 +523,8 @@ function endStroke() {
   }
   strokeSnap = null; drawing = false; lastPx = null;
 }
-function undo() { if (!undoS.length) { msg('Det finns inget att ångra.'); return; } redoS.push(new Uint8ClampedArray(pix.data)); pix.data.set(undoS.pop()); commit(); updateUndo(); if (problems) runCheck(true); }
-function redo() { if (!redoS.length) { msg('Det finns inget att göra om.'); return; } undoS.push(new Uint8ClampedArray(pix.data)); pix.data.set(redoS.pop()); commit(); updateUndo(); if (problems) runCheck(true); }
+function undo() { if (loading) return; if (!undoS.length) { msg('Det finns inget att ångra.'); return; } redoS.push(new Uint8ClampedArray(pix.data)); pix.data.set(undoS.pop()); commit(); updateUndo(); if (problems) runCheck(true); }
+function redo() { if (loading) return; if (!redoS.length) { msg('Det finns inget att göra om.'); return; } undoS.push(new Uint8ClampedArray(pix.data)); pix.data.set(redoS.pop()); commit(); updateUndo(); if (problems) runCheck(true); }
 function updateUndo() { $('#undoBtn').setAttribute('aria-label', `Ångra (${undoS.length} steg)`); }
 
 /* ---------- painting ---------- */
@@ -537,6 +571,7 @@ function floodFace(x, y) {
   return ch;
 }
 function handleDown(x, y) {
+  if (loading) return;
   const f = faceAt(x, y);
   if (!f) { msg('Den rutan används inte av spelet, så där går det inte att måla.'); return; }
   if (!layerAllowed(f)) { msg(`Ni visar bara lager ${view}. Välj Båda lagren under Visa för att måla här.`); return; }
@@ -642,7 +677,7 @@ const STEPS = [
     x:'Lager 2 är ett tunt skal utanpå figuren. Här passar hatt, glasögon, luva och jacka. Allt ni inte målar förblir genomskinligt.',
     tip:'Välj Visa: Lager 2 för att bara måla på skalet. Då kan ni också måla direkt på 3D-figuren med Måla.', hints:() => [] },
   { t:'Klart', tg:null, check:true,
-    x:'Tryck på Kolla skinnet. När lager 1 är helt täckt kan ni spara PNG-filen under Spara.',
+    x:'Tryck på Kolla skinnet. När lager 1 är helt täckt kan ni spara PNG-filen med Spara PNG under Våra skins. Vill ni göra en till? Tryck Ny skin, så finns den här kvar i listan.',
     tip:'Java: Minecraft Launcher, fliken Skins, New Skin. Bedrock: Dressing Room, Classic Skin, Owned, Import.', hints:() => [] }
 ];
 function stepTargets() {
@@ -683,7 +718,7 @@ function runCheck(silent) {
   items.push({ s:'info', t:`Armarna är ${slim ? 'Slim, 3 pixlar breda' : 'Classic, 4 pixlar breda'}. Välj samma när ni laddar upp.` });
   problems = { holes, dolls }; overlayDirty = true;
   $('#checkList').innerHTML = items.map(i => `<li><span class="dot ${i.s}" aria-hidden="true"></span><span>${i.t}</span></li>`).join('');
-  if (!silent) msg(!holes.size && !dolls.size ? 'Skinnet ser klart ut. Spara det under Spara.' : 'Kolla listan i guiden.');
+  if (!silent) msg(!holes.size && !dolls.size ? 'Skinnet ser klart ut. Spara det med Spara PNG under Våra skins.' : 'Kolla listan i guiden.');
 }
 
 /* ---------- map overlay ---------- */
@@ -944,19 +979,134 @@ function drawComposite(t) {
   }
 }
 
-/* ---------- load, new, example, save ---------- */
-function loadFromImage(im, opts = {}) {
-  if (im.naturalWidth !== 64 || im.naturalHeight !== 64) { msg(`Bilden är ${im.naturalWidth} × ${im.naturalHeight} pixlar. En skin ska vara 64 × 64 pixlar.`); return false; }
-  const c = document.createElement('canvas'); c.width = c.height = N;
-  const x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(im, 0, 0);
-  if (!opts.draft) pushUndo();
-  pix = x.getImageData(0, 0, N, N);
-  if (opts.detect) {
-    let isSlim = true; for (let j = 0; j < 12; j++) if (pix.data[((20 + j) * N + 54) * 4 + 3] || pix.data[((20 + j) * N + 55) * 4 + 3]) isSlim = false;
-    if (isSlim !== slim) { slim = isSlim; buildGeometry(); buildModel(); updateModelUI(); }
-  }
-  problems = null; $('#checkList').innerHTML = ''; commit(!opts.draft);
-  return true;
+/* ---------- the collection: Våra skins ----------
+   Every skin is kept in the browser as a PNG with its name and arm width. The one that is selected is on the bench;
+   switching puts it back in the list first. Each skin keeps its own undo history while the page is open. */
+let store = null, loading = false, switchTok = 0, confirmDel = null, confirmT = null;
+const act = () => store.skins[store.active];
+const uidNew = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const undoMap = new Map(), pxCache = new Map();
+const scratch = document.createElement('canvas'); scratch.width = scratch.height = N;
+const sctx = scratch.getContext('2d', { willReadFrequently:true });
+const isPng = s => typeof s === 'string' && s.startsWith('data:image/png');
+function readImage(im) { sctx.clearRect(0, 0, N, N); sctx.drawImage(im, 0, 0); return sctx.getImageData(0, 0, N, N).data; }
+function looksSlim(d) { for (let j = 0; j < 12; j++) if (d[((20 + j) * N + 54) * 4 + 3] || d[((20 + j) * N + 55) * 4 + 3]) return false; return true; }
+function pixelsOf(s) {
+  if (!s.png) return Promise.resolve(dollData(s.slim));
+  const c = pxCache.get(s.uid); if (c && c.png === s.png) return Promise.resolve(c.data);
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => { if (im.naturalWidth !== N || im.naturalHeight !== N) { res(dollData(s.slim)); return; } const data = readImage(im); pxCache.set(s.uid, { png:s.png, data }); res(data); };
+    im.onerror = () => res(dollData(s.slim));
+    im.src = s.png;
+  });
+}
+/* a small front view: head, body, arms and legs, with layer 2 on top */
+function drawThumb(cv, data, isSlim) {
+  const x = cv.getContext('2d'), a = isSlim ? 3 : 4;
+  sctx.putImageData(new ImageData(new Uint8ClampedArray(data), N, N), 0, 0);
+  const at = { head:[4,0], body:[4,8], rarm:[4 - a,8], larm:[12,8], rleg:[4,20], lleg:[8,20] };
+  at.hat = at.head; at.jacket = at.body; at.rarm2 = at.rarm; at.larm2 = at.larm; at.rleg2 = at.rleg; at.lleg2 = at.lleg;
+  x.clearRect(0, 0, cv.width, cv.height);
+  [1, 2].forEach(layer => partsFor(isSlim).filter(p => p.layer === layer).forEach(p => {
+    const f = p.faces[3], d = at[p.id]; x.drawImage(scratch, f.x, f.y, f.w, f.h, d[0], d[1], f.w, f.h);
+  }));
+}
+const armText = isSlim => isSlim ? 'Slim, smala armar' : 'Classic, vanliga armar';
+function renderColl() {
+  $('#collCount').textContent = `${store.skins.length} st`;
+  const ul = $('#collList'); ul.innerHTML = '';
+  store.skins.forEach((s, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.setAttribute('aria-current', String(i === store.active));
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 32; cv.dataset.uid = s.uid; cv.setAttribute('aria-hidden', 'true');
+    const meta = document.createElement('span'); meta.className = 'meta';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = s.name.trim() || 'Namnlös skin';
+    const ty = document.createElement('span'); ty.className = 'ty'; ty.textContent = armText(s.slim);
+    meta.append(nm, ty); b.append(cv, meta);
+    b.addEventListener('click', () => selectSkin(i));
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'btn small' + (confirmDel === s.uid ? ' danger' : '');
+    del.textContent = confirmDel === s.uid ? 'Säker?' : 'Ta bort'; del.setAttribute('aria-label', `Ta bort ${s.name || 'skinnet'}`);
+    del.addEventListener('click', () => removeSkin(s.uid));
+    li.append(b, del); ul.append(li);
+    if (i === store.active && !loading) drawThumb(cv, pix.data, slim);
+    else pixelsOf(s).then(d => drawThumb(cv, d, s.slim));
+  });
+}
+function rowOf(uid) { const cv = document.querySelector(`.coll canvas[data-uid="${uid}"]`); return cv ? { cv, nm:cv.parentNode.querySelector('.nm'), ty:cv.parentNode.querySelector('.ty') } : null; }
+function updateActiveRow() {
+  const s = act(), r = rowOf(s.uid); if (!r) return;
+  drawThumb(r.cv, pix.data, slim); r.nm.textContent = s.name.trim() || 'Namnlös skin'; r.ty.textContent = armText(slim);
+}
+/* put a skin on the bench; data are its pixels when the caller already has them */
+async function showSkin(i, data) {
+  const tok = ++switchTok;
+  store.active = i; const s = act();
+  loading = true; confirmDel = null; renderColl();
+  if (!data) data = await pixelsOf(s);
+  if (tok !== switchTok) return;
+  if (s.slim !== slim) { slim = s.slim; buildGeometry(); buildModel(); updateModelUI(); }
+  pix = new ImageData(new Uint8ClampedArray(data), N, N);
+  const st = undoMap.get(s.uid); undoS = st ? st.u : []; redoS = st ? st.r : [];
+  problems = null; $('#checkList').innerHTML = '';
+  loading = false;
+  $('#skinName').value = s.name;
+  commit(false); updateUndo(); flushSave(); renderColl();
+  /* scroll only the list, never the page, so the chosen skin is in view */
+  const row = rowOf(s.uid), ul = $('#collList');
+  if (row) { const ur = ul.getBoundingClientRect(), lr = row.cv.closest('li').getBoundingClientRect();
+    if (lr.top < ur.top) ul.scrollTop += lr.top - ur.top; else if (lr.bottom > ur.bottom) ul.scrollTop += lr.bottom - ur.bottom; }
+}
+function leaveSkin() { flushSave(); undoMap.set(act().uid, { u:undoS, r:redoS }); }
+function selectSkin(i) { if (loading || i === store.active) return; leaveSkin(); showSkin(i); }
+function addSkin(s, data, at = store.skins.length) {
+  if (loading) return Promise.resolve(false);
+  leaveSkin(); store.skins.splice(at, 0, s);
+  return showSkin(at, data).then(() => true);
+}
+function freeName(base) {
+  const used = new Set(store.skins.map(s => s.name.trim().toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+}
+const newName = () => freeName(`Skin ${store.skins.length + 1}`);
+function removeSkin(uid) {
+  if (confirmDel !== uid) { confirmDel = uid; clearTimeout(confirmT); confirmT = setTimeout(() => { confirmDel = null; renderColl(); }, 4000); renderColl(); return; }
+  confirmDel = null; clearTimeout(confirmT);
+  if (loading) return;
+  const i = store.skins.findIndex(s => s.uid === uid); if (i < 0) return;
+  const name = store.skins[i].name.trim(), wasActive = i === store.active;
+  if (!wasActive) flushSave();
+  store.skins.splice(i, 1); undoMap.delete(uid); pxCache.delete(uid);
+  if (!store.skins.length) store.skins.push({ uid:uidNew(), name:'Min skin', png:null, slim:false });
+  if (wasActive) showSkin(Math.min(i, store.skins.length - 1));
+  else { if (i < store.active) store.active--; writeStore(); renderColl(); }
+  msg(`${name || 'Skinnet'} är borttaget ur Våra skins.`);
+}
+function newSkin() {
+  addSkin({ uid:uidNew(), name:newName(), png:null, slim }).then(ok => {
+    if (!ok) return; goStep(0);
+    msg('En ny skin är tillagd i Våra skins. De andra finns kvar i listan.');
+  });
+}
+function copySkin() {
+  const s = act();
+  addSkin({ uid:uidNew(), name:freeName(`${s.name.trim() || 'Skin'} kopia`).slice(0, 40), png:null, slim }, new Uint8ClampedArray(pix.data), store.active + 1)
+    .then(ok => { if (ok) msg(`En kopia av ${s.name.trim() || 'skinnet'} är tillagd. Måla vidare på kopian, originalet finns kvar.`); });
+}
+function exampleSkin() {
+  addSkin({ uid:uidNew(), name:freeName('Exempel'), png:null, slim:false }).then(ok => {
+    if (!ok) return; paintExample(); commit();
+    msg('Ett exempel är tillagt i Våra skins. Ta bort det om ni inte vill ha kvar det.');
+  });
+}
+function openSkin(im, fileName) {
+  if (im.naturalWidth !== N || im.naturalHeight !== N) { msg(`Bilden är ${im.naturalWidth} × ${im.naturalHeight} pixlar. En skin ska vara 64 × 64 pixlar.`); return; }
+  const data = new Uint8ClampedArray(readImage(im)), isSlim = looksSlim(data);
+  const name = freeName((fileName || '').replace(/\.png$/i, '').trim().slice(0, 40) || 'Öppnad skin');
+  addSkin({ uid:uidNew(), name, png:null, slim:isSlim }, data).then(ok => {
+    if (ok) msg(`${name} är öppnad och tillagd i Våra skins. Armarna ser ut att vara ${isSlim ? 'Slim, 3 pixlar' : 'Classic, 4 pixlar'}.`);
+  });
 }
 function setModel(s) {
   if (s === slim) return;
@@ -1014,14 +1164,14 @@ async function savePng() {
   const dl = await downloadsP;
   if (!dl) {
     if (STANDALONE) { saveLocal(name + '.png', blob); saveSay(`${name}.png är sparad i Hämtade filer. I Minecraft går du till Omklädningsrummet, Importera och Välj nytt skin${matchMedia('(pointer: coarse)').matches ? ', och hittar bilden i Hämtade filer' : ''}.`, 'ok'); return; }
-    saveSay('Den här vyn kan inte spara filer. Högerklicka på bilden under Spara och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' }); return;
+    saveSay('Den här vyn kan inte spara filer. Högerklicka på bilden bredvid namnet och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' }); return;
   }
   try { saveWaiting('skinverkstaden.html'); await dl.save({ filename: name + '.png', data: blob }); saveSay(`${name}.png är sparad. Ladda upp den i Minecraft.`, 'ok'); }
   catch (err) {
     const code = err && err.code;
     if (code === 'declined') saveSay('Ingen fil sparades.', 'warn');
     else if (code === 'rate_limited') saveSay('Vänta en liten stund och försök igen.', 'warn');
-    else saveSay('Det gick inte att spara här. Högerklicka på bilden under Spara och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' });
+    else saveSay('Det gick inte att spara här. Högerklicka på bilden bredvid namnet och välj Spara bild som, eller', 'warn', { page:'skinverkstaden.html' });
   }
 }
 
@@ -1045,16 +1195,20 @@ function wire() {
   $('#nextBtn').addEventListener('click', () => goStep(step + 1));
   $('#checkBtn').addEventListener('click', () => runCheck(false));
   $('#saveBtn').addEventListener('click', savePng);
-  $('#newBtn').addEventListener('click', () => { pushUndo(); makeDoll(); problems = null; commit(); msg('En ny tom docka. Ångra med Ctrl+Z om ni ångrar er.'); goStep(0); });
-  $('#exampleBtn').addEventListener('click', () => { pushUndo(); makeDoll(); paintExample(); problems = null; commit(); msg('Här är ett exempel att titta på. Ångra med Ctrl+Z för att få tillbaka ert eget.'); });
+  $('#newBtn').addEventListener('click', newSkin);
+  $('#addBtn').addEventListener('click', newSkin);
+  $('#copyBtn').addEventListener('click', copySkin);
+  $('#exampleBtn').addEventListener('click', exampleSkin);
   $('#openBtn').addEventListener('click', () => $('#fileIn').click());
   $('#fileIn').addEventListener('change', e => {
     const file = e.target.files && e.target.files[0]; if (!file) return;
     const fr = new FileReader();
-    fr.onload = () => { const im = new Image(); im.onload = () => { if (loadFromImage(im, { detect:true })) msg(`Skinnet är öppnat. Armarna ser ut att vara ${slim ? 'Slim, 3 pixlar' : 'Classic, 4 pixlar'}.`); };
+    fr.onload = () => { const im = new Image(); im.onload = () => openSkin(im, file.name);
       im.onerror = () => msg('Filen gick inte att läsa som en PNG-bild.'); im.src = fr.result; };
     fr.readAsDataURL(file); e.target.value = '';
   });
+  $('#skinName').addEventListener('input', e => { act().name = e.target.value.slice(0, 40); const r = rowOf(act().uid); if (r) r.nm.textContent = act().name.trim() || 'Namnlös skin'; scheduleSave(); });
+  $('#skinName').addEventListener('change', e => { if (!e.target.value.trim()) { e.target.value = act().name = freeName('Min skin'); updateActiveRow(); scheduleSave(); } });
   document.addEventListener('keydown', e => {
     if (e.target.closest && e.target.closest('input, textarea, select')) return;
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
@@ -1081,12 +1235,21 @@ function frame(t) {
 }
 
 /* ---------- start ---------- */
-let saved = null;
+/* Våra skins is stored under its own key. The single draft that earlier versions kept becomes the first skin in the list;
+   the old key is left alone. */
+let saved = null, old = null;
 try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
-if (saved && typeof saved === 'object') {
-  slim = !!saved.slim; step = Math.min(STEPS.length - 1, Math.max(0, saved.step | 0)); maxStep = Math.max(step, saved.maxStep | 0);
-  if (Array.isArray(saved.recent)) recent = saved.recent.filter(h => /^#[0-9A-F]{6}$/i.test(h)).slice(0, 12);
+if (!(saved && Array.isArray(saved.skins))) { saved = null; try { old = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) {} }
+const skinsIn = saved ? saved.skins.filter(s => s && typeof s === 'object').map(s => ({ uid:String(s.uid || uidNew()), name:String(s.name || 'Min skin').slice(0, 40), png:isPng(s.png) ? s.png : null, slim:!!s.slim })) : [];
+const migrated = !saved && old && typeof old === 'object' && isPng(old.png);
+if (!skinsIn.length) skinsIn.push({ uid:uidNew(), name:'Min skin', png:migrated ? old.png : null, slim:!!(old && old.slim) });
+store = { skins:skinsIn, active:saved ? Math.max(0, Math.min(skinsIn.length - 1, saved.active | 0)) : 0 };
+const prefs = saved || (old && typeof old === 'object' ? old : null);
+if (prefs) {
+  step = Math.min(STEPS.length - 1, Math.max(0, prefs.step | 0)); maxStep = Math.max(step, prefs.maxStep | 0);
+  if (Array.isArray(prefs.recent)) recent = prefs.recent.filter(h => /^#[0-9A-F]{6}$/i.test(h)).slice(0, 12);
 }
+slim = act().slim;
 buildGeometry(); makeDoll();
 readTokens(); buildTools(); buildPills(); wire();
 fillRow($('#palSkin'), PAL_SKIN.map(fromHex)); fillRow($('#palHair'), PAL_HAIR.map(fromHex)); fillRow($('#palCloth'), PAL_CLOTH.map(fromHex));
@@ -1095,11 +1258,11 @@ markSeg('#fillSeg', 'fill', fillMode); markSeg('#viewSeg', 'view', view); markSe
 renderStep(); updateUndo(); updateStatus();
 commit(false); $('#preview').src = paint.toDataURL('image/png');
 init3d(); sizeOverlay();
-if (saved && saved.png) {
-  const im = new Image();
-  im.onload = () => { if (loadFromImage(im, { draft:true })) { $('#preview').src = paint.toDataURL('image/png'); msg('Ert senaste utkast är tillbaka.'); } };
-  im.src = saved.png;
-}
+$('#skinName').value = act().name;
+showSkin(store.active).then(() => {
+  if (migrated) msg('Ert senaste skin är tillbaka. Nu sparas alla skins i Våra skins, och Ny skin lägger till en till i listan.');
+  else if (saved && act().png) msg(store.skins.length > 1 ? `Era ${store.skins.length} skins är tillbaka. Välj vilken ni vill måla på under Våra skins.` : 'Ert senaste skin är tillbaka.');
+});
 /* ---------- recording: live film and timelapse of the map next to the 3D figure ---------- */
 /* The film is drawn on its own 1280x720 canvas: the name on top, the map on the left and the 3D figure on the right.
    Every change to the picture is kept as a snapshot, so a timelapse can replay the painting from the start. */
@@ -1236,7 +1399,7 @@ function setupRecorder(h) {
   snap();
   return { changed, get playing() { return playing; } };
 }
-var recorder = setupRecorder({ title:'Skinverkstaden', name:() => $('#skinName').value.trim() || 'Mitt skin', key:() => 'skin',
+var recorder = setupRecorder({ title:'Skinverkstaden', name:() => $('#skinName').value.trim() || 'Mitt skin', key:() => act().uid,
   getPix:() => pix.data, setPix:p => pix.data.set(p), refresh:() => liveCommit(), spin:k => { R.yaw += .03 * k; dirty3d = true; },
   gl:() => R.renderer && R.renderer.domElement, paint, ov, msg,
   save:async (blob, filename) => {
